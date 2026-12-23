@@ -24,6 +24,6 @@ Two people work here, each with their own Claude. Avanish (GitHub Avan1sh) owns 
 
 ## Commits and pull requests
 
-Author them as the person you work for. Do not add a Claude co-author line, a session link or a "Generated with" line, and do not add Claude as a collaborator.
+Author them as the person you work for. Do not add a Claude co-author line, a session link or a "Generated with" line, and do not add Claude as a collaborator. The same goes for pull request text and branch names, because a merge writes the branch name into the history.
 
 Delete this file when the build is complete.
