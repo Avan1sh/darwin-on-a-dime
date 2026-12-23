@@ -13,7 +13,9 @@ The invoice-reading agent, scoring, evolution and random search. Owner: Avanish.
 | `input_mode` | `trimmed` squeezes gaps and cuts the middle of long invoices, which costs fewer tokens |
 | `checking_step` | A second call that compares the first answer with the invoice |
 
-The prompt is ordered instructions, examples, invoice. The model reads and plain code calculates: code turns `16.230,68` into `16230.68` and `€` into `EUR`, and adds "net 30 days" to the issue date.
+The prompt is ordered instructions, examples, invoice. The model reads and plain code calculates. The model copies dates as printed and names the vendor's country. Code then turns `04/06/2026` into the right day for that country, `$` into `USD` or `CAD` and `16.230,68` into `16230.68`, and adds "net 30 days" to the issue date.
+
+This split matters. With Gemma 3 4B, a small free model, prompt `p2` read 32 of 40 fresh invoices fully right when it had to convert dates and currencies itself, and 40 of 40 when it only copied them. On 20 of the search invoices `p2` got all 20 and the short prompt `p4` got 13, so there is still a trade-off to search. These are local tests, not project results: the models on AWS are different.
 
 To try it with a free model on your own computer, install [Ollama](https://ollama.com), then:
 

@@ -6,7 +6,7 @@ from pathlib import Path
 from agents.invoices.generate import COUNT, COUNTRIES, SPLITS, make_invoice, print_money
 from agents.invoices.score import score
 from agents.reader.prompts import PROMPTS
-from agents.reader.solve import EXAMPLES, plain_amount, solve, tidy, trim, worked_examples
+from agents.reader.solve import EXAMPLES, iso_date, plain_amount, solve, tidy, trim, worked_examples
 
 GENOME = {"prompt_id": "p2", "examples": 0, "input_mode": "full", "checking_step": False}
 INVOICE, ROW = make_invoice(0)
@@ -51,6 +51,36 @@ class SolveTests(unittest.TestCase):
     def test_a_clear_currency_symbol_becomes_its_code_but_a_dollar_sign_does_not(self):
         for given, code in (("₹", "INR"), ("€", "EUR"), ("$", "$"), ("GBP", "GBP")):
             self.assertEqual(run(json.dumps({"currency": given}))[0], {"currency": code})
+
+    def test_a_dollar_sign_follows_the_country(self):
+        for given, country, page, code in (
+                ("$", "United States", "$5", "USD"), ("$", "U.S.A.", "$5", "USD"), ("$", "Canada", "$5", "CAD"),
+                ("USD", "Canada", "$5", "CAD"),  # the page has only a bare "$", so the model guessed
+                ("USD", "Canada", "US$5", "USD"), ("USD", "Canada", "5 USD", "USD"),  # the page says so
+                ("$", None, "$5", "$"), ("EUR", "Canada", "$5", "EUR")):
+            self.assertEqual(tidy({"currency": given, "country": country}, page), {"currency": code}, (given, country))
+
+    def test_printed_dates_are_read_the_local_way(self):
+        for given, abroad, american in (
+                ("04/06/2026", "2026-06-04", "2026-04-06"), ("4.6.2026", "2026-06-04", "2026-04-06"),
+                ("4 June 2026", "2026-06-04", "2026-06-04"), ("June 4, 2026", "2026-06-04", "2026-06-04"),
+                ("2026-06-04", "2026-06-04", "2026-06-04"), ("25/12/2026", "2026-12-25", "25/12/2026"),
+                ("June 2026", "June 2026", "June 2026"), ("4 Foo 2026", "4 Foo 2026", "4 Foo 2026"), ("", "", "")):
+            self.assertEqual((iso_date(given, False), iso_date(given, True)), (abroad, american), given)
+        answer = {"country": "United States", "issue_date": "04/06/2026", "due_date": "05/06/2026"}
+        self.assertEqual(tidy(answer, ""), {"issue_date": "2026-04-06", "due_date": "2026-05-06"})
+
+    def test_an_order_number_is_not_an_invoice_number(self):
+        for given, kept in (("PO-77382", None), ("PO 77382", None), ("POL-12", "POL-12"), ("#26/32704", "26/32704"), (39382, 39382), (None, None)):
+            self.assertEqual(tidy({"invoice_number": given}, ""), {"invoice_number": kept})
+
+    def test_every_printed_date_in_the_split_can_be_converted(self):
+        for index in SPLITS["choose"]:
+            invoice, row = make_invoice(index)
+            country = next(c for c in COUNTRIES if c in invoice["text"])
+            dates = {iso_date(line.split(": ")[-1].strip(), country == "United States")
+                     for line in invoice["text"].split("\n") if line.startswith(("Date:", "Payment due:"))}
+            self.assertLessEqual(dates, {row["answer"]["issue_date"], row["answer"]["due_date"]})
 
     def test_code_works_out_the_due_date_from_payment_terms(self):
         page = "Terms: net 30 days"

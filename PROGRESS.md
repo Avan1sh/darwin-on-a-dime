@@ -7,14 +7,14 @@ Keep each list to its last five lines. Older history is in the commits.
 ## Avanish: agents
 
 **Last done**
+- 2026-12-23: the model now copies dates and "$" as printed, and code converts them. With a free 4B model, prompt p2 went from 32 to 40 right on 40 fresh invoices
 - 2026-12-23: evolution engine (`agents/evolution`): earning, bankruptcy, children, both rivals, and replay of recorded jobs. The practice race now runs on it
 - 2026-12-23: stricter final choice. In the $2 practice race, failed picks fell from 37% to 6% on the same races
 - 2026-12-23: `solve()`, the agent itself, ready for KV's runner (`agents/reader`). It follows `contracts/README.md`
 - 2026-12-23: 1,400 invoices with answers, the scorer and a no-AI baseline (`agents/invoices`)
-- 2026-12-23: practice race with simulated models (`agents/practice`)
 
 **Doing next**
-- Improve the prompts on the 40 search invoices with a free local model
+- Harder invoices, if the real models also score near 100% on these
 - Make evolution beat early stopping more clearly, once there are real recorded results to test on
 
 **Blocked by**
