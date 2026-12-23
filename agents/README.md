@@ -2,6 +2,31 @@
 
 The invoice-reading agent, scoring, evolution and random search. Owner: Avanish.
 
+## Invoices and scorer
+
+```
+python -m agents.invoices.generate --show 3   # look at three invoices and their answers
+python -m agents.invoices.generate            # write all 1,400 to data/
+python -m agents.invoices.baseline            # how far simple patterns get without AI
+```
+
+An agent receives `{"invoice_id", "text"}` and returns six fields as JSON. The answers are kept in a separate file.
+
+| Field | Rule |
+| --- | --- |
+| `vendor` | The company sending the invoice, not the customer |
+| `invoice_number` | As printed. `null` if there is none; an order number does not count |
+| `issue_date` | `YYYY-MM-DD`. Digits are month first in the United States and day first in the United Kingdom, Germany and India |
+| `due_date` | `YYYY-MM-DD`. "Net 30 days" means 30 days after the issue date. `null` if nothing is said |
+| `currency` | Three-letter code. `$` means USD or CAD, depending on the vendor's country |
+| `total` | This invoice's total with tax, before any deposit, such as `"1234.50"` |
+
+A job is correct only if all six are right. The scorer forgives wrapping, such as code fences and capital letters. It never forgives a wrong value.
+
+Invoices 0 to 39 are for searching, 40 to 399 for choosing the winner, and 400 to 1,399 stay unseen until the final test. Do not look at results on unseen invoices before then.
+
+**Limits.** Every invoice comes from four layouts written by us, so real invoices will be harder. They are plain text for now; PDF versions come later.
+
 ## Practice race
 
 A free rehearsal of the main experiment. It needs Python 3.10 or newer and nothing else: no AWS, no installs.

@@ -12,3 +12,6 @@ cdk.out/
 *.tfvars
 node_modules/
 .DS_Store
+
+# Made by: python -m agents.invoices.generate
+data/*.jsonl
