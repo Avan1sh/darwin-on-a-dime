@@ -26,6 +26,7 @@ Keep each list to its last five lines. Older history is in the commits.
 ## KV: cloud
 
 **Last done**
+- 2026-12-23: ledger and `call_model`, tested on a simulated AWS only (`cloud/ledger.py`, `cloud/metered.py`)
 - 2026-12-23: AWS account created with a $5 monthly budget; wrote `cloud/check_models.py` to test the five models (not run on the account yet)
 - 2026-12-23: proposed how `call_model` works, in `contracts/README.md`
 
@@ -38,7 +39,8 @@ Keep each list to its last five lines. Older history is in the commits.
 - Repository access is sorted (GitHub username: Kevendrasp27)
 
 **Needs from Avanish**
-- Review of the `call_model` proposal in `contracts/README.md`
+- Review of the `call_model` rules in `contracts/README.md`. They are merged but you have not commented yet, and they can still change
+- An invoice as `{"invoice_id", "text"}` is fine. The contract says so now
 
 ## Decisions
 
