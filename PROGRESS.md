@@ -33,14 +33,13 @@ Keep each list to its last five lines. Older history is in the commits.
 **Doing next**
 - Run `cloud/check_models.py` to confirm that the five models respond
 - Confirm sign-in security on the AWS account
+- Write the runner that joins `solve()`, `call_model`, the scorer and the ledger
 
 **Blocked by**
 - AWS has not verified the new account yet, so CloudShell and the model check have to wait
-- Repository access is sorted (GitHub username: Kevendrasp27)
 
 **Needs from Avanish**
-- Review of the `call_model` rules in `contracts/README.md`. They are merged but you have not commented yet, and they can still change
-- An invoice as `{"invoice_id", "text"}` is fine. The contract says so now
+- Review of the ledger pull request. It adds temperature 0 to `contracts/README.md`, as you asked, and `call_model` already sends it
 
 ## Decisions
 

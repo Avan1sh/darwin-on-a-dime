@@ -30,6 +30,7 @@ def call_model(prompt: str) -> str:
 
 - KV's runner makes a new `call_model` for each job. It already knows the run, agent and invoice, and takes `model` and `max_output_tokens` from the genome. `solve` cannot choose a different model or limit.
 - `prompt` is the whole input: instructions, examples and invoice text. Each call is separate, so a checking step puts the first answer in its second prompt.
+- Every call uses temperature 0, so that the same job gives the same answer as far as the model allows and recorded results can be replayed.
 - The reply is the model's final text, without any reasoning. Reasoning tokens still count as output tokens and are charged. A reply that reaches the output limit comes back cut short, not as an error.
 - Before each call the ledger sets aside the worst-case cost, then corrects it to the real cost. The runner records tokens, time and cost, so `solve` does not.
 
