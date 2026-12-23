@@ -24,6 +24,8 @@ AWS infrastructure, metered model calls, the ledger and the run controller. Owne
 
 ## Tests
 
+**What the spending limit leaves out:** the ledger's own DynamoDB writes. Each job makes about 25 write units, or roughly $0.09 per 5,760 jobs at $0.625 per million. That is about a fifth of the cost of a Nova Micro run. Agents are not charged for it, because it is the cost of measuring them, but the bill check has to include it.
+
 The tests use a simulated DynamoDB and fake model replies, so they need no AWS account:
 
 ```

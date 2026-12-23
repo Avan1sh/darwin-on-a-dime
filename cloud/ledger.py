@@ -28,7 +28,7 @@ from botocore.exceptions import ClientError
 
 from .prices import PRICE_LIST_VERSION
 
-ATTEMPTS = 12
+ATTEMPTS = 20
 
 # What a job adds up over its tries, besides money.
 USAGE = ("input_tokens", "output_tokens", "billed_ms")
@@ -44,6 +44,10 @@ class MoneyOnHold(Exception):
 
 class RunStopped(Exception):
     """The run reached its spending limit or was stopped by hand. No agent is to blame."""
+
+
+class LedgerBusy(Exception):
+    """A job could not be saved because other jobs kept changing the same balance."""
 
 
 class AlreadyExists(Exception):
@@ -64,6 +68,14 @@ def create_table(client, table):
         ],
     )
     client.get_waiter("table_exists").wait(TableName=table)
+
+
+def _pause(attempt):
+    """Seconds to wait before trying again: random, and longer after every failure.
+
+    Without the random part, jobs that collided once would collide again and again.
+    """
+    return random.uniform(0, min(1, 0.05 * 2**attempt))
 
 
 def _typed(value):
@@ -168,7 +180,7 @@ class Ledger:
                 if reasons - {"None", "TransactionConflict", "ThrottlingError"} or attempt == ATTEMPTS - 1:
                     raise
             # Another job touched the same row at that moment.
-            self.sleep(random.uniform(0, min(1, 0.02 * 2**attempt)))
+            self.sleep(_pause(attempt))
 
 
 class Job:
@@ -184,7 +196,7 @@ class Job:
     def reserve(self, amount):
         """Set `amount` aside, or raise CannotAfford, MoneyOnHold or RunStopped."""
         ledger = self.ledger
-        for _ in range(ATTEMPTS):
+        for attempt in range(ATTEMPTS):
             done = ledger._together(
                 ledger._update(
                     "run",
@@ -206,6 +218,7 @@ class Job:
                 return
             self._explain_refusal(amount)
             # Something changed between the refusal and the look at it, so try again.
+            ledger.sleep(_pause(attempt))
         raise MoneyOnHold(self.agent_id)
 
     def _explain_refusal(self, amount):
@@ -288,7 +301,7 @@ class Job:
     def _close(self, state, compute_cost, reward, usage, result):
         """Give back what is still set aside, charge the compute and leave the job in `state`."""
         ledger = self.ledger
-        for _ in range(ATTEMPTS):
+        for attempt in range(ATTEMPTS):
             job, agent = ledger._read(self._job), ledger._read(self._agent)
             self._must_be_open(job)
             entry = {
@@ -335,4 +348,6 @@ class Job:
             )
             if done:
                 return entry
-        raise MoneyOnHold(self.agent_id)
+            # Another job of this agent changed the balance after it was read here.
+            ledger.sleep(_pause(attempt))
+        raise LedgerBusy(self._job)

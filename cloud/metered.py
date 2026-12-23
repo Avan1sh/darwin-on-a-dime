@@ -16,6 +16,10 @@ from .prices import MODELS, model_cost
 SAFE_TO_RETRY = {"ThrottlingException", "ServiceUnavailableException", "ModelNotReadyException"}
 ATTEMPTS = 4
 
+# After these, the model certainly did not run. AWS does not say whether it bills other
+# errors, such as a model timeout, so those are charged in full.
+NEVER_RAN = SAFE_TO_RETRY | {"AccessDeniedException", "ResourceNotFoundException", "ValidationException"}
+
 # Room for the tokens that a model's own chat format adds around the prompt.
 FORMAT_TOKENS = 200
 
@@ -69,8 +73,9 @@ class CallModel:
         try:
             response = self._converse(prompt)
         except ClientError as error:
-            self.job.settle(most, 0)  # AWS refused the call, so there is no charge
-            raise ModelFailed(error.response["Error"]["Code"]) from error
+            code = error.response["Error"]["Code"]
+            self.job.settle(most, 0 if code in NEVER_RAN else most)
+            raise ModelFailed(code) from error
         except BotoCoreError as error:
             # The connection broke. AWS may still have run and billed the call.
             self.job.settle(most, most)

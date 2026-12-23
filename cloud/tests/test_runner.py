@@ -1,7 +1,6 @@
 import json
 import os
 import unittest
-from importlib.util import find_spec
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -10,7 +9,7 @@ import jsonschema
 from botocore.exceptions import ClientError, ReadTimeoutError
 
 from agents.invoices.generate import make_invoice
-from cloud import prices
+from cloud import handler, prices
 from cloud.ledger import AlreadyExists, MoneyOnHold, RunStopped
 from cloud.runner import run_job
 from cloud.tests.test_ledger import DOLLAR, SCHEMA, FakeBedrock, LedgerCase, refused
@@ -154,11 +153,7 @@ class RunnerTests(LedgerCase):
         with self.assertRaises(ClientError):
             self.run_job(solve=broken)
 
-    # The handler needs agents/reader, which is still on Avanish's branch.
-    @unittest.skipUnless(find_spec("agents.reader"), "agents.reader is not merged yet")
     def test_the_lambda_function_runs_the_real_agent(self):
-        from cloud import handler
-
         event = {"run_id": "r9", "agent_id": "a", "invoice_index": 0, "reward_pusd": REWARD}
         context = SimpleNamespace(memory_limit_in_mb="512")
         clients = {"dynamodb": self.client, "bedrock": FakeBedrock((GOOD, 9, 9), (GOOD, 9, 9))}
