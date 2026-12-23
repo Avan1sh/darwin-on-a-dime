@@ -1,0 +1,56 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Ledger entry",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "run_id",
+    "agent_id",
+    "invoice_id",
+    "model_cost_pusd",
+    "compute_cost_pusd",
+    "reward_pusd",
+    "balance_after_pusd",
+    "status",
+    "price_list_version"
+  ],
+  "properties": {
+    "run_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "agent_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "invoice_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "model_cost_pusd": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "compute_cost_pusd": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "reward_pusd": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "balance_after_pusd": {
+      "type": "integer"
+    },
+    "status": {
+      "enum": [
+        "alive",
+        "bankrupt"
+      ]
+    },
+    "price_list_version": {
+      "type": "string",
+      "minLength": 1
+    }
+  }
+}

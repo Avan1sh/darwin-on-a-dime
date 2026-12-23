@@ -1,0 +1,78 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Genome",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "genome_id",
+    "parent_ids",
+    "generation",
+    "model",
+    "prompt_id",
+    "examples",
+    "input_mode",
+    "checking_step",
+    "max_output_tokens",
+    "memory_mb"
+  ],
+  "properties": {
+    "genome_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "parent_ids": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      },
+      "maxItems": 2
+    },
+    "generation": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "model": {
+      "enum": [
+        "nova-micro",
+        "nova-lite",
+        "gpt-oss-20b",
+        "gemma-3-12b",
+        "nova-2-lite"
+      ]
+    },
+    "prompt_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "examples": {
+      "enum": [
+        0,
+        1,
+        3
+      ]
+    },
+    "input_mode": {
+      "enum": [
+        "full",
+        "trimmed"
+      ]
+    },
+    "checking_step": {
+      "type": "boolean"
+    },
+    "max_output_tokens": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 1000
+    },
+    "memory_mb": {
+      "enum": [
+        256,
+        512,
+        1024,
+        2048
+      ]
+    }
+  }
+}

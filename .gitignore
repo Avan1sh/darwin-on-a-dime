@@ -1,0 +1,14 @@
+__pycache__/
+*.pyc
+.venv/
+.env
+.env.*
+*.pem
+.aws/
+.aws-sam/
+cdk.out/
+.terraform/
+*.tfstate*
+*.tfvars
+node_modules/
+.DS_Store
