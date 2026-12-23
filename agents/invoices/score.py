@@ -14,8 +14,9 @@ def read_reply(reply):
     """Return the last JSON object that holds any of our fields, or None.
 
     The last one, because a model that checks its work corrects itself further down.
+    Numbers with a point stay as text: that is exact, and it can be written as JSON again.
     """
-    decoder = json.JSONDecoder(parse_float=Decimal)
+    decoder = json.JSONDecoder(parse_float=str)
     found = None
     start = reply.find("{")
     while start != -1:
@@ -38,7 +39,7 @@ def same_text(given, truth):
 
 def same_amount(given, truth):
     """Compare as exact decimals: 1234.5 equals 1234.50, but "1,234.50" is not a number."""
-    if isinstance(given, bool) or not isinstance(given, (str, int, Decimal)):
+    if isinstance(given, bool) or not isinstance(given, (str, int)):
         return False
     try:
         return Decimal(given) == Decimal(truth)

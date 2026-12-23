@@ -1,9 +1,6 @@
 name: Tests
 
-on:
-  push:
-    branches: [main]
-  pull_request:
+on: push  # every branch, so a pull request shows the result too
 
 permissions:
   contents: read
