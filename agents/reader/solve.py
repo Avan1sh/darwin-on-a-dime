@@ -37,24 +37,25 @@ def solve(genome, invoice, call_model):
         check = CHECK.format(draft=json.dumps(answer, ensure_ascii=False))
         checked = read_reply(call_model("\n\n".join((instructions, question, check)))) or {}
         answer = {**answer, **checked}  # a useless check never loses the first answer
-    return {field: tidy(field, answer) for field in FIELDS if field in answer}
+    return tidy(answer, invoice["text"])
 
 
-def tidy(field, answer):
+def tidy(answer, text):
     """Let the model read and let code calculate: it costs nothing and is never careless."""
-    value = answer[field]
-    if not isinstance(value, str):
-        return value
-    if field == "total":
-        return plain_amount(value)
-    if field == "currency":
-        return SYMBOLS.get(value, value)
-    if field == "due_date" and (terms := re.search(r"\bnet (\d{1,3})\b", value, re.IGNORECASE)):
+    result = {field: answer[field] for field in FIELDS if field in answer}
+    if isinstance(result.get("total"), str):
+        result["total"] = plain_amount(result["total"])
+    if isinstance(result.get("currency"), str):
+        result["currency"] = SYMBOLS.get(result["currency"], result["currency"])
+    days = str(answer.get("net_days"))
+    # Small models invent payment terms, so believe them only if the invoice says the same.
+    if re.fullmatch(r"\d{1,3}", days) and re.search(rf"\bnet {days}\b|\b{days} days\b", text, re.IGNORECASE):
         try:
-            return (date.fromisoformat(answer["issue_date"]) + timedelta(days=int(terms[1]))).isoformat()
-        except (KeyError, TypeError, ValueError):  # no usable issue date to count from
-            return value
-    return value
+            due = date.fromisoformat(result["issue_date"]) + timedelta(days=int(days))
+            result["due_date"] = due.isoformat()
+        except (KeyError, TypeError, ValueError):
+            pass  # no usable issue date to count from
+    return result
 
 
 def plain_amount(text):
@@ -83,9 +84,9 @@ def worked_examples(count, input_mode):
     shown = []
     for index in EXAMPLES[:count]:
         invoice, row = make_invoice(index)
-        answer = dict(row["answer"])
-        if terms := re.search(r"net \d+", invoice["text"]):
-            answer["due_date"] = terms[0]  # what the model should write; tidy() finds the date
+        answer = {**row["answer"], "net_days": None}
+        if terms := re.search(r"net (\d+)", invoice["text"]):
+            answer.update(due_date=None, net_days=int(terms[1]))  # tidy() works out the date
         text = trim(invoice["text"]) if input_mode == "trimmed" else invoice["text"]
         shown.append(f"<invoice>\n{text}\n</invoice>\n{json.dumps(answer, ensure_ascii=False)}")
     return tuple(shown)

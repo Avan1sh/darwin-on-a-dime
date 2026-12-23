@@ -6,7 +6,7 @@ from pathlib import Path
 from agents.invoices.generate import COUNT, COUNTRIES, SPLITS, make_invoice, print_money
 from agents.invoices.score import score
 from agents.reader.prompts import PROMPTS
-from agents.reader.solve import EXAMPLES, plain_amount, solve, trim, worked_examples
+from agents.reader.solve import EXAMPLES, plain_amount, solve, tidy, trim, worked_examples
 
 GENOME = {"prompt_id": "p2", "examples": 0, "input_mode": "full", "checking_step": False}
 INVOICE, ROW = make_invoice(0)
@@ -53,11 +53,23 @@ class SolveTests(unittest.TestCase):
             self.assertEqual(run(json.dumps({"currency": given}))[0], {"currency": code})
 
     def test_code_works_out_the_due_date_from_payment_terms(self):
-        for issued, due, expected in (("2026-11-07", "net 30", "2026-12-07"), ("2026-12-20", "Net 45 days", "2027-02-03"),
-                                      ("2026-11-07", "2026-12-01", "2026-12-01"), ("2026-11-07", None, None),
-                                      ("7 Nov", "net 30", "net 30"), (None, "net 30", "net 30")):
-            result, _ = run(json.dumps({"issue_date": issued, "due_date": due}))
-            self.assertEqual(result["due_date"], expected)
+        page = "Terms: net 30 days"
+        for given, due in (({"net_days": 30}, "2026-12-07"), ({"net_days": "30"}, "2026-12-07"),
+                           ({"net_days": 45}, None),  # the invoice does not say 45
+                           ({"net_days": None}, None), ({}, None), ({"net_days": True}, None),
+                           ({"net_days": 30, "issue_date": "7 Nov"}, None),
+                           ({"net_days": 30, "issue_date": None}, None)):
+            answer = {"issue_date": "2026-11-07", "due_date": None, **given}
+            self.assertEqual(tidy(answer, page)["due_date"], due, given)
+        printed = {"issue_date": "2026-11-07", "due_date": "2026-12-01", "net_days": None}
+        self.assertEqual(tidy(printed, page)["due_date"], "2026-12-01")
+
+    def test_worked_examples_show_the_terms_and_not_the_sum(self):
+        for index in EXAMPLES:
+            invoice, row = make_invoice(index)
+            shown = next(e for e in worked_examples(3, "full") if invoice["text"] in e)
+            given = json.loads(shown.split("\n")[-1])
+            self.assertEqual(tidy(given, invoice["text"]), row["answer"])
 
     def test_extra_fields_are_dropped(self):
         result, _ = run(json.dumps({**ANSWER, "notes": "hello"}))
@@ -118,7 +130,7 @@ class PromptTests(unittest.TestCase):
         answers = [row["answer"] for row in answers]
         self.assertTrue(any(a["invoice_number"] is None for a in answers))
         self.assertTrue(any(a["due_date"] is None for a in answers))
-        self.assertIn('"due_date": "net 60"', "".join(worked_examples(3, "full")))
+        self.assertIn('"net_days": 60', "".join(worked_examples(3, "full")))
         self.assertEqual({a["currency"] for a in answers}, {"USD", "CAD", "EUR"})
 
     def test_examples_follow_the_input_mode(self):
