@@ -26,6 +26,7 @@ Keep each list to its last five lines. Older history is in the commits.
 ## KV: cloud
 
 **Last done**
+- 2026-12-23: ledger now uses single-row updates instead of transactions, so 480 parallel jobs no longer cancel each other (simulated AWS only)
 - 2026-12-23: fixed the four review points on the ledger: lost jobs, failed calls that may be billed, DynamoDB cost, cloud tests on GitHub
 - 2026-12-23: ledger and `call_model`, tested on a simulated AWS only (`cloud/ledger.py`, `cloud/metered.py`)
 - 2026-12-23: AWS account created with a $5 monthly budget; wrote `cloud/check_models.py` to test the five models (not run on the account yet)
@@ -37,11 +38,10 @@ Keep each list to its last five lines. Older history is in the commits.
 - Write the runner that joins `solve()`, `call_model`, the scorer and the ledger
 
 **Blocked by**
-- The ledger has to handle a full generation of parallel jobs before it is merged
 - AWS has not verified the new account yet, so CloudShell and the model check have to wait
 
 **Needs from Avanish**
-- Please do not merge the ledger pull request yet. Your four points are fixed and `contracts/README.md` now says temperature 0, but a load model shows that many parallel jobs still get stuck on the run's single spending row
+- Another look at the ledger pull request. Your four points are fixed, `cloud/ledger.py` is rewritten for full load, and `contracts/README.md` now says temperature 0
 
 ## Decisions
 
