@@ -13,6 +13,7 @@ Keep each list to its last five lines. Older history is in the commits.
 **Doing next**
 - Agree the shared formats with KV
 - Write `solve()`, the agent that asks a model to read an invoice
+- Before any paid run: make the final choice stricter, because 34% of evolution's picks failed in the practice race
 
 **Blocked by**
 - Nothing

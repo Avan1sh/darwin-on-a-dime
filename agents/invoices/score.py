@@ -11,19 +11,29 @@ FIELDS = ("vendor", "invoice_number", "issue_date", "due_date", "currency", "tot
 
 
 def read_reply(reply):
-    """Return the first JSON object in a model's reply, or None if there is none."""
+    """Return the last JSON object that holds any of our fields, or None.
+
+    The last one, because a model that checks its work corrects itself further down.
+    """
     decoder = json.JSONDecoder(parse_float=Decimal)
+    found = None
     start = reply.find("{")
     while start != -1:
         try:
-            return decoder.raw_decode(reply, start)[0]
+            value, end = decoder.raw_decode(reply, start)
+            if any(field in value for field in FIELDS):
+                found = value
         except (json.JSONDecodeError, RecursionError):
-            start = reply.find("{", start + 1)
-    return None
+            end = start + 1
+        start = reply.find("{", end)
+    return found
 
 
 def same_text(given, truth):
-    return isinstance(given, str) and " ".join(given.split()).casefold() == truth.casefold()
+    """Ignore capitals and spacing. A number printed as 57012 may come back unquoted."""
+    if isinstance(given, bool) or not isinstance(given, (str, int)):
+        return False
+    return " ".join(str(given).split()).casefold() == truth.casefold()
 
 
 def same_amount(given, truth):
@@ -37,10 +47,10 @@ def same_amount(given, truth):
 
 
 def score(reply, answer):
-    """Return {"correct": bool, "fields": {field: bool}, "error": None or "no_json"}."""
+    """Return {"correct": bool, "fields": {field: bool}, "error": None or "no_answer"}."""
     given = read_reply(reply)
     if given is None:
-        return {"correct": False, "fields": dict.fromkeys(FIELDS, False), "error": "no_json"}
+        return {"correct": False, "fields": dict.fromkeys(FIELDS, False), "error": "no_answer"}
     fields = {}
     for field in FIELDS:
         truth = answer[field]

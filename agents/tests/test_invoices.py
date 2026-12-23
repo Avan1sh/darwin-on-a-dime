@@ -80,6 +80,16 @@ class ScoreTests(unittest.TestCase):
         self.assertTrue(score(reply, self.truth)["correct"])
         self.assertTrue(self.marks(vendor=" larkfield  PAPER & sons ")["correct"])
 
+    def test_the_last_answer_counts(self):
+        right, wrong = json.dumps(self.truth), json.dumps({**self.truth, "total": "1.00"})
+        self.assertTrue(score(f"Draft: {wrong}\nCorrected: {right}\nNotes: {{}}", self.truth)["correct"])
+        self.assertFalse(score(f"{right} or maybe {wrong}", self.truth)["correct"])
+
+    def test_an_unquoted_invoice_number_matches(self):
+        truth = {**self.truth, "invoice_number": "57012"}
+        for given, expected in ((57012, True), ("57012", True), (57013, False), (True, False)):
+            self.assertEqual(score(json.dumps({**truth, "invoice_number": given}), truth)["correct"], expected)
+
     def test_equal_amounts_match(self):
         for total in ("1234.5", 1234.5, "1234.500"):
             self.assertTrue(self.marks(total=total)["correct"], total)
@@ -97,10 +107,10 @@ class ScoreTests(unittest.TestCase):
         given = {k: v for k, v in self.truth.items() if k != "invoice_number"}
         self.assertFalse(score(json.dumps(given), self.truth)["correct"])
 
-    def test_a_reply_without_json_is_wrong_and_does_not_crash(self):
-        for reply in ("", "I cannot read this.", "{", "{" * 5000, "[1, 2]"):
+    def test_a_reply_without_an_answer_is_wrong_and_does_not_crash(self):
+        for reply in ("", "I cannot read this.", "{", "{" * 5000, '{"a":' * 5000, "[1, 2]", "{}"):
             result = score(reply, self.truth)
-            self.assertEqual((result["correct"], result["error"]), (False, "no_json"))
+            self.assertEqual((result["correct"], result["error"]), (False, "no_answer"))
 
 
 class BaselineTests(unittest.TestCase):
