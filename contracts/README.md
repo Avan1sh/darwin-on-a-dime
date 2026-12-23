@@ -15,6 +15,39 @@ Money is stored as whole picodollars: 1 US dollar = 1,000,000,000,000 picodollar
 ```python
 def solve(genome: dict, invoice: dict, call_model) -> dict:
     """Return the extracted fields. Written by Avanish."""
+
+def call_model(prompt: str) -> str:
+    """Send one prompt to the agent's model and return its reply. Supplied by KV."""
 ```
 
-KV supplies `call_model`. It calls Bedrock, counts tokens, charges the ledger and refuses a call that the agent cannot afford.
+### `solve`
+
+- `invoice` is `{"invoice_id": str, "text": str}`. It never contains the answer.
+- The result must survive `json.dumps`, so give `total` as a string, not a `Decimal`. The runner passes `json.dumps(result)` to the scorer.
+- Return `{}` if the model gave no usable answer. The scorer marks that `no_answer`.
+
+### `call_model`
+
+- KV's runner makes a new `call_model` for each job. It already knows the run, agent and invoice, and takes `model` and `max_output_tokens` from the genome. `solve` cannot choose a different model or limit.
+- `prompt` is the whole input: instructions, examples and invoice text. Each call is separate, so a checking step puts the first answer in its second prompt.
+- The reply is the model's final text, without any reasoning. Reasoning tokens still count as output tokens and are charged. A reply that reaches the output limit comes back cut short, not as an error.
+- Before each call the ledger sets aside the worst-case cost, then corrects it to the real cost. The runner records tokens, time and cost, so `solve` does not.
+
+### When a call fails
+
+`call_model` raises an exception. `solve` must not catch it. The runner stops the job, marks it incorrect and writes one of these in the job result's `error`:
+
+| `error` | Meaning |
+| --- | --- |
+| `null` | The job finished. The answer may still be wrong |
+| `no_answer` | The scorer found no fields in the result |
+| `cannot_afford` | The balance does not cover the worst-case cost. The call is not made and the agent is bankrupt |
+| `model_error` | Bedrock still failed after KV's retries |
+| `timeout` | The job passed the time limit, 6 seconds for now |
+| `agent_error` | `solve` raised an error of its own |
+
+Money already spent in a failed job stays spent. If the balance is only short because the agent's other running jobs have money set aside, the runner tries again later and the agent is not bankrupt.
+
+### Testing without AWS
+
+Avanish can pass any function that takes a string and returns a string, such as `lambda prompt: '{"currency": "USD"}'`. KV can use any `solve` with the shape above.

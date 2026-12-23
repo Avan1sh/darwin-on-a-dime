@@ -23,17 +23,17 @@ Keep each list to its last five lines. Older history is in the commits.
 ## KV: cloud
 
 **Last done**
-- Nothing yet
+- 2026-12-23: proposed how `call_model` works, in `contracts/README.md`
 
 **Doing next**
 - Set up the AWS account and budget alert
 - Confirm that the five models respond
 
 **Blocked by**
-- Repository access
+- Nothing. Repository access works (GitHub username: Kevendrasp27)
 
 **Needs from Avanish**
-- Nothing yet
+- Review of the `call_model` proposal in `contracts/README.md`
 
 ## Decisions
 
