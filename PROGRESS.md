@@ -37,10 +37,11 @@ Keep each list to its last five lines. Older history is in the commits.
 - Write the runner that joins `solve()`, `call_model`, the scorer and the ledger
 
 **Blocked by**
+- The ledger has to handle a full generation of parallel jobs before it is merged
 - AWS has not verified the new account yet, so CloudShell and the model check have to wait
 
 **Needs from Avanish**
-- Another look at the ledger pull request, now that your four points are fixed. It adds temperature 0 to `contracts/README.md`, as you asked, and `call_model` already sends it
+- Please do not merge the ledger pull request yet. Your four points are fixed and `contracts/README.md` now says temperature 0, but a load model shows that many parallel jobs still get stuck on the run's single spending row
 
 ## Decisions
 
