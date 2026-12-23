@@ -16,6 +16,7 @@ from cloud.metered import CallModel, ModelFailed, most_input_tokens
 
 DOLLAR = 10**12
 SCHEMA = json.loads((Path(__file__).parents[2] / "contracts/ledger_entry.schema.json").read_text())
+NOTHING = {"input_tokens": 0, "output_tokens": 0, "billed_ms": 0}
 GENOME = {"model": "nova-micro", "max_output_tokens": 200}
 
 
@@ -82,7 +83,7 @@ class LedgerTests(LedgerCase):
         job.reserve(100)  # model call
         self.assertEqual(self.ledger.agent("a"), self.ledger.agent("a") | {"available": 350, "held": 150})
         job.settle(100, 30)
-        entry = job.finish(compute_cost=20, reward=70)
+        entry = job.finish(20, 70, NOTHING)
         jsonschema.validate(entry, SCHEMA)
         self.assertEqual((entry["model_cost_pusd"], entry["balance_after_pusd"]), (30, 520))
         self.assertEqual(self.ledger.agent("a"), self.ledger.agent("a") | {"available": 520, "held": 0})
@@ -96,7 +97,7 @@ class LedgerTests(LedgerCase):
             job.reserve(101)
         with self.assertRaises(CannotAfford):
             job.reserve(1)
-        self.assertEqual(job.finish(0, 0)["status"], "bankrupt")
+        self.assertEqual(job.finish(0, 0, NOTHING)["status"], "bankrupt")
         self.assertEqual(self.ledger.run()["unspent"], 1000)
 
     def test_money_held_by_another_job_does_not_bankrupt(self):
@@ -139,11 +140,27 @@ class LedgerTests(LedgerCase):
         job.settle(100, 10)
         with self.assertRaises(ValueError):
             job.settle(100, 10)
-        job.finish(5, 20)
-        for again in (lambda: job.finish(5, 20), lambda: job.reserve(1)):
+        job.finish(5, 20, NOTHING)
+        for again in (lambda: job.finish(5, 20, NOTHING), lambda: job.reserve(1)):
             with self.assertRaises(ValueError):
                 again()
         self.assertEqual(self.ledger.agent("a")["available"], 505)
+
+    def test_a_paused_job_goes_on_and_gets_one_entry_for_all_its_tries(self):
+        self.ledger.open_agent("a", 500)
+        used = {"input_tokens": 9, "output_tokens": 2, "billed_ms": 100}
+        for close in ("pause", "finish"):
+            job = self.ledger.open_job("a", "i1")
+            job.reserve(100)
+            job.settle(100, 30)
+            job.reserve(10)
+            entry = job.pause(4, used) if close == "pause" else job.finish(4, 50, used, correct=True)
+        self.assertEqual((entry["model_cost_pusd"], entry["compute_cost_pusd"]), (60, 8))
+        self.assertEqual(entry["balance_after_pusd"], 500 - 68 + 50)
+        self.assertEqual(job.totals(), {"input_tokens": 18, "output_tokens": 4, "billed_ms": 200})
+        self.assertEqual(self.ledger.run(), self.ledger.run() | {"unspent": 932, "held": 0})
+        with self.assertRaises(AlreadyExists):
+            self.ledger.open_job("a", "i1")
 
     def test_a_conflict_with_another_job_is_tried_again(self):
         self.ledger.open_agent("a", 500)
@@ -237,9 +254,9 @@ class CallModelTests(LedgerCase):
                 job.reserve(compute)
                 CallModel(Bedrock(), job, genome, sleep=lambda seconds: None)("x" * 1500)
             except (RunStopped, MoneyOnHold) as stopped:
-                job.finish(0, 0)
+                job.finish(0, 0, NOTHING)
                 return type(stopped)
-            entries.append(job.finish(prices.compute_cost(512, 2000), 0))
+            entries.append(job.finish(prices.compute_cost(512, 2000), 0, NOTHING))
 
         with ThreadPoolExecutor(8) as pool:
             list(pool.map(work, range(120)))

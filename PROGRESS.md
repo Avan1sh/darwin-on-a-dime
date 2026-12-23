@@ -26,6 +26,7 @@ Keep each list to its last five lines. Older history is in the commits.
 ## KV: cloud
 
 **Last done**
+- 2026-12-23: runner that joins `solve()`, `call_model`, the scorer and the ledger (`cloud/runner.py`), tested on a simulated AWS only
 - 2026-12-23: ledger and `call_model`, tested on a simulated AWS only (`cloud/ledger.py`, `cloud/metered.py`)
 - 2026-12-23: AWS account created with a $5 monthly budget; wrote `cloud/check_models.py` to test the five models (not run on the account yet)
 - 2026-12-23: proposed how `call_model` works, in `contracts/README.md`
@@ -33,13 +34,14 @@ Keep each list to its last five lines. Older history is in the commits.
 **Doing next**
 - Run `cloud/check_models.py` to confirm that the five models respond
 - Confirm sign-in security on the AWS account
-- Write the runner that joins `solve()`, `call_model`, the scorer and the ledger
+- Put the runner on Lambda at the four memory sizes, once the account is verified
 
 **Blocked by**
 - AWS has not verified the new account yet, so CloudShell and the model check have to wait
 
 **Needs from Avanish**
 - Review of the ledger pull request. It adds temperature 0 to `contracts/README.md`, as you asked, and `call_model` already sends it
+- A pull request for `solve-agent`. The Lambda function imports `agents.reader.solve`
 
 ## Decisions
 

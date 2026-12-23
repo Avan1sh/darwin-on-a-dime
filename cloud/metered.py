@@ -24,9 +24,13 @@ class ModelFailed(Exception):
     """Bedrock gave no reply, even after retries."""
 
 
-def bedrock_client():
+class OutOfTime(Exception):
+    """The job passed its time limit, so it may not start another call."""
+
+
+def bedrock_client(read_timeout):
     # boto3 must not retry by itself: a repeated call could be billed twice unseen.
-    config = Config(connect_timeout=2, read_timeout=30, retries={"total_max_attempts": 1})
+    config = Config(connect_timeout=2, read_timeout=read_timeout, retries={"total_max_attempts": 1})
     return boto3.client("bedrock-runtime", region_name="us-east-1", config=config)
 
 
@@ -40,18 +44,26 @@ def most_input_tokens(prompt):
 
 
 class CallModel:
-    """The `call_model` of one job. Afterwards the runner reads its token counts."""
+    """The `call_model` of one job. Afterwards the runner reads its counts.
 
-    def __init__(self, bedrock, job, genome, sleep=time.sleep):
+    `waited` is the time spent waiting for money or for a busy Bedrock. It is not the
+    agent's fault, so the runner does not count it towards the time limit.
+    """
+
+    def __init__(self, bedrock, job, genome, sleep=time.sleep, out_of_time=lambda waited: False):
         self.bedrock = bedrock
         self.job = job
         self.model = genome["model"]
         self.max_output_tokens = genome["max_output_tokens"]
         self.sleep = sleep
+        self.out_of_time = out_of_time
+        self.waited = 0
         self.input_tokens = 0
         self.output_tokens = 0
 
     def __call__(self, prompt):
+        if self.out_of_time(self.waited):
+            raise OutOfTime
         most = model_cost(self.model, most_input_tokens(prompt), self.max_output_tokens)
         self._reserve(most)
         try:
@@ -77,7 +89,7 @@ class CallModel:
             except MoneyOnHold:
                 if attempt == ATTEMPTS - 1:
                     raise
-            self.sleep(0.25 * 2**attempt)
+            self._wait(attempt)
 
     def _converse(self, prompt):
         for attempt in range(ATTEMPTS):
@@ -90,4 +102,9 @@ class CallModel:
             except ClientError as error:
                 if error.response["Error"]["Code"] not in SAFE_TO_RETRY or attempt == ATTEMPTS - 1:
                     raise
-            self.sleep(0.25 * 2**attempt)
+            self._wait(attempt)
+
+    def _wait(self, attempt):
+        seconds = 0.25 * 2**attempt
+        self.sleep(seconds)
+        self.waited += seconds

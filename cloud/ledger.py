@@ -8,15 +8,20 @@ One table holds everything, under the keys `run_id` and `item`:
 
     run                       unspent, held, stopped
     agent#<agent>             available, held, status
-    job#<agent>#<invoice>     held, model_cost, and the ledger entry once the job is done
+    job#<agent>#<invoice>     state, held, totals so far, and the entry and result once finished
 
 `held` is money set aside. An agent's balance is `available` plus `held`.
 
 If a worker dies in the middle of a job, its money stays held. That can only make a run
 spend less than its limit, never more.
+
+A job is `open` while a worker has it, `paused` when it has to be tried again later, and
+`finished` at the end. Its totals add up over all tries, so the one ledger entry it gets
+explains everything it cost.
 """
 
 import random
+import re
 import time
 
 from botocore.exceptions import ClientError
@@ -24,6 +29,9 @@ from botocore.exceptions import ClientError
 from .prices import PRICE_LIST_VERSION
 
 ATTEMPTS = 12
+
+# What a job adds up over its tries, besides money.
+USAGE = ("input_tokens", "output_tokens", "billed_ms")
 
 
 class CannotAfford(Exception):
@@ -39,7 +47,7 @@ class RunStopped(Exception):
 
 
 class AlreadyExists(Exception):
-    """This run, agent or job was already opened, so it must not be paid for again."""
+    """This run, agent or job was opened before, so it must not be paid for again."""
 
 
 def create_table(client, table):
@@ -59,13 +67,15 @@ def create_table(client, table):
 
 
 def _typed(value):
+    if value is None:
+        return {"NULL": True}
     if isinstance(value, bool):
         return {"BOOL": value}
     return {"N": str(value)} if isinstance(value, int) else {"S": value}
 
 
 def _plain(item):
-    kinds = {"N": int, "S": str, "BOOL": bool}
+    kinds = {"N": int, "S": str, "BOOL": bool, "NULL": lambda _: None}
     return {name: kinds[kind](value) for name, typed in item.items() for kind, value in typed.items()}
 
 
@@ -87,7 +97,16 @@ class Ledger:
         self._create(f"agent#{agent_id}", available=balance_pusd, held=0, status="alive")
 
     def open_job(self, agent_id, invoice_id):
-        self._create(f"job#{agent_id}#{invoice_id}", held=0, model_cost=0, finished=False)
+        """Start a job, or go on with a paused one."""
+        item = f"job#{agent_id}#{invoice_id}"
+        try:
+            self._create(item, state="open", held=0, model_cost=0, compute_cost=0, **dict.fromkeys(USAGE, 0))
+        except AlreadyExists:
+            reopened = self._together(
+                self._update(item, "SET #state = :open", "#state = :paused", open="open", paused="paused")
+            )
+            if not reopened:
+                raise
         return Job(self, agent_id, invoice_id)
 
     # Looking and stopping
@@ -128,8 +147,10 @@ class Ledger:
             "ConditionExpression": condition,
             "ExpressionAttributeValues": {f":{name}": _typed(value) for name, value in values.items()},
         }
-        if "#status" in change + condition:
-            request["ExpressionAttributeNames"] = {"#status": "status"}  # a reserved word
+        # DynamoDB reserves some words, such as "status", so names are passed separately.
+        names = set(re.findall(r"#(\w+)", change + condition))
+        if names:
+            request["ExpressionAttributeNames"] = {f"#{name}": name for name in names}
         return request
 
     def _together(self, *updates):
@@ -178,7 +199,7 @@ class Job:
                     amount=amount, alive="alive",
                 ),
                 ledger._update(
-                    self._job, "SET held = held + :amount", "finished = :no", amount=amount, no=False
+                    self._job, "SET held = held + :amount", "#state = :open", amount=amount, open="open"
                 ),
             )
             if done:
@@ -190,8 +211,7 @@ class Job:
     def _explain_refusal(self, amount):
         ledger = self.ledger
         job = ledger._read(self._job)
-        if job["finished"]:
-            raise ValueError(f"{self._job} is already finished")
+        self._must_be_open(job)
         agent = ledger._read(self._agent)
         if agent["status"] == "bankrupt":
             raise CannotAfford(self.agent_id)
@@ -235,56 +255,82 @@ class Job:
             ledger._update(
                 self._job,
                 "SET held = held - :reserved, model_cost = model_cost + :cost",
-                "finished = :no AND held >= :reserved",
-                reserved=reserved, cost=cost, no=False,
+                "#state = :open AND held >= :reserved",
+                reserved=reserved, cost=cost, open="open",
             ),
         )
         if not done:
-            raise ValueError(f"{self._job} holds less than {reserved} or is already finished")
+            raise ValueError(f"{self._job} holds less than {reserved} or is not open")
 
-    def finish(self, compute_cost, reward):
-        """Charge the compute, pay the reward and return the ledger entry.
+    def pause(self, compute_cost, usage):
+        """Stop for now, through no fault of the agent. What this try used is still charged.
 
-        Money still set aside for this job, such as for its compute, is given back first.
+        `open_job` goes on with the job later.
         """
+        self._close("paused", compute_cost, 0, usage, {})
+
+    def finish(self, compute_cost, reward, usage, **result):
+        """Charge the compute, pay the reward, save the result and return the ledger entry.
+
+        `usage` holds this try's tokens and milliseconds. `result` is saved with the entry.
+        """
+        return self._close("finished", compute_cost, reward, usage, result)
+
+    def totals(self):
+        """Tokens and milliseconds over all tries."""
+        job = self.ledger._read(self._job)
+        return {name: job[name] for name in USAGE}
+
+    def _must_be_open(self, job):
+        if job["state"] != "open":
+            raise ValueError(f"{self._job} is {job['state']}, not open")
+
+    def _close(self, state, compute_cost, reward, usage, result):
+        """Give back what is still set aside, charge the compute and leave the job in `state`."""
         ledger = self.ledger
         for _ in range(ATTEMPTS):
             job, agent = ledger._read(self._job), ledger._read(self._agent)
-            if job["finished"]:
-                raise ValueError(f"{self._job} is already finished")
+            self._must_be_open(job)
             entry = {
                 "run_id": ledger.run_id,
                 "agent_id": self.agent_id,
                 "invoice_id": self.invoice_id,
                 "model_cost_pusd": job["model_cost"],
-                "compute_cost_pusd": compute_cost,
+                "compute_cost_pusd": job["compute_cost"] + compute_cost,
                 "reward_pusd": reward,
                 "balance_after_pusd": agent["available"] + agent["held"] - compute_cost + reward,
                 "status": agent["status"],
                 "price_list_version": PRICE_LIST_VERSION,
             }
-            saved = {name: value for name, value in entry.items() if name not in ("run_id", "status")}
+            changes = {
+                "state": state,
+                "held": 0,
+                "compute_cost": entry["compute_cost_pusd"],
+                **{name: job[name] + usage[name] for name in USAGE},
+            }
+            if state == "finished":
+                changes |= {name: value for name, value in entry.items() if name != "run_id"} | result
+            back = job["held"] - compute_cost
             done = ledger._together(
                 # Rewards are not real money, so they do not extend the run's limit.
                 ledger._update(
                     "run",
                     "SET unspent = unspent + :back, held = held - :held",
                     "attribute_exists(run_id)",
-                    back=job["held"] - compute_cost, held=job["held"],
+                    back=back, held=job["held"],
                 ),
                 ledger._update(
                     self._agent,
                     "SET available = available + :back, held = held - :held",
                     "available = :available AND held = :all_held AND #status = :status",
-                    back=job["held"] - compute_cost + reward, held=job["held"],
+                    back=back + reward, held=job["held"],
                     available=agent["available"], all_held=agent["held"], status=agent["status"],
                 ),
                 ledger._update(
                     self._job,
-                    "SET finished = :yes, held = :zero, #status = :status, "
-                    + ", ".join(f"{name} = :{name}" for name in saved),
-                    "finished = :no AND held = :held AND model_cost = :model_cost_pusd",
-                    yes=True, no=False, zero=0, held=job["held"], status=entry["status"], **saved,
+                    "SET " + ", ".join(f"#{name} = :{name}" for name in changes),
+                    "#state = :was_open AND held = :was_held AND model_cost = :was_cost",
+                    was_open="open", was_held=job["held"], was_cost=job["model_cost"], **changes,
                 ),
             )
             if done:
