@@ -52,6 +52,13 @@ class SolveTests(unittest.TestCase):
         for given, code in (("₹", "INR"), ("€", "EUR"), ("$", "$"), ("GBP", "GBP")):
             self.assertEqual(run(json.dumps({"currency": given}))[0], {"currency": code})
 
+    def test_code_works_out_the_due_date_from_payment_terms(self):
+        for issued, due, expected in (("2026-11-07", "net 30", "2026-12-07"), ("2026-12-20", "Net 45 days", "2027-02-03"),
+                                      ("2026-11-07", "2026-12-01", "2026-12-01"), ("2026-11-07", None, None),
+                                      ("7 Nov", "net 30", "net 30"), (None, "net 30", "net 30")):
+            result, _ = run(json.dumps({"issue_date": issued, "due_date": due}))
+            self.assertEqual(result["due_date"], expected)
+
     def test_extra_fields_are_dropped(self):
         result, _ = run(json.dumps({**ANSWER, "notes": "hello"}))
         self.assertEqual(result, ANSWER)
@@ -111,7 +118,7 @@ class PromptTests(unittest.TestCase):
         answers = [row["answer"] for row in answers]
         self.assertTrue(any(a["invoice_number"] is None for a in answers))
         self.assertTrue(any(a["due_date"] is None for a in answers))
-        self.assertTrue(any("net" in page["text"] for page in pages))
+        self.assertIn('"due_date": "net 60"', "".join(worked_examples(3, "full")))
         self.assertEqual({a["currency"] for a in answers}, {"USD", "CAD", "EUR"})
 
     def test_examples_follow_the_input_mode(self):

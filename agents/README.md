@@ -13,7 +13,7 @@ The invoice-reading agent, scoring, evolution and random search. Owner: Avanish.
 | `input_mode` | `trimmed` squeezes gaps and cuts the middle of long invoices, which costs fewer tokens |
 | `checking_step` | A second call that compares the first answer with the invoice |
 
-The prompt is ordered instructions, examples, invoice. Plain code, not the model, turns `16.230,68` into `16230.68` and `€` into `EUR`.
+The prompt is ordered instructions, examples, invoice. The model reads and plain code calculates: code turns `16.230,68` into `16230.68`, `€` into `EUR`, and `net 30` into a date.
 
 To try it with a free model on your own computer, install [Ollama](https://ollama.com), then:
 

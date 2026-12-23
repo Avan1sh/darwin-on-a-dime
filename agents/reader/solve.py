@@ -8,6 +8,7 @@ straight through, because the runner has to see them.
 
 import json
 import re
+from datetime import date, timedelta
 from functools import lru_cache
 
 from ..invoices.generate import make_invoice
@@ -36,12 +37,24 @@ def solve(genome, invoice, call_model):
         check = CHECK.format(draft=json.dumps(answer, ensure_ascii=False))
         checked = read_reply(call_model("\n\n".join((instructions, question, check)))) or {}
         answer = {**answer, **checked}  # a useless check never loses the first answer
-    # Code tidies what small models often get wrong. It costs nothing and works the same every time.
-    if isinstance(answer.get("total"), str):
-        answer["total"] = plain_amount(answer["total"])
-    if isinstance(answer.get("currency"), str):
-        answer["currency"] = SYMBOLS.get(answer["currency"], answer["currency"])
-    return {field: answer[field] for field in FIELDS if field in answer}
+    return {field: tidy(field, answer) for field in FIELDS if field in answer}
+
+
+def tidy(field, answer):
+    """Let the model read and let code calculate: it costs nothing and is never careless."""
+    value = answer[field]
+    if not isinstance(value, str):
+        return value
+    if field == "total":
+        return plain_amount(value)
+    if field == "currency":
+        return SYMBOLS.get(value, value)
+    if field == "due_date" and (terms := re.search(r"\bnet (\d{1,3})\b", value, re.IGNORECASE)):
+        try:
+            return (date.fromisoformat(answer["issue_date"]) + timedelta(days=int(terms[1]))).isoformat()
+        except (KeyError, TypeError, ValueError):  # no usable issue date to count from
+            return value
+    return value
 
 
 def plain_amount(text):
@@ -70,6 +83,9 @@ def worked_examples(count, input_mode):
     shown = []
     for index in EXAMPLES[:count]:
         invoice, row = make_invoice(index)
+        answer = dict(row["answer"])
+        if terms := re.search(r"net \d+", invoice["text"]):
+            answer["due_date"] = terms[0]  # what the model should write; tidy() finds the date
         text = trim(invoice["text"]) if input_mode == "trimmed" else invoice["text"]
-        shown.append(f"<invoice>\n{text}\n</invoice>\n{json.dumps(row['answer'], ensure_ascii=False)}")
+        shown.append(f"<invoice>\n{text}\n</invoice>\n{json.dumps(answer, ensure_ascii=False)}")
     return tuple(shown)
