@@ -23,17 +23,19 @@ Keep each list to its last five lines. Older history is in the commits.
 ## KV: cloud
 
 **Last done**
-- Nothing yet
+- 2026-12-23: AWS account created with a $5 monthly budget; wrote `cloud/check_models.py` to test the five models (not run on the account yet)
+- 2026-12-23: proposed how `call_model` works, in `contracts/README.md`
 
 **Doing next**
-- Set up the AWS account and budget alert
-- Confirm that the five models respond
+- Run `cloud/check_models.py` to confirm that the five models respond
+- Confirm sign-in security on the AWS account
 
 **Blocked by**
-- Repository access
+- AWS has not verified the new account yet, so CloudShell and the model check have to wait
+- Repository access is sorted (GitHub username: Kevendrasp27)
 
 **Needs from Avanish**
-- Nothing yet
+- Review of the `call_model` proposal in `contracts/README.md`
 
 ## Decisions
 
