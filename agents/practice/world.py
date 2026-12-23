@@ -11,26 +11,14 @@ Money is in whole picodollars: 1 US dollar = 10**12.
 import math
 import random
 
-PICO = 10**12
+from ..evolution.prices import job_cost
 
-# Picodollars per token: (input, output). $0.035 per million tokens is 35,000 each.
-TOKEN_PRICE = {
-    "nova-micro": (35_000, 140_000),
-    "nova-lite": (60_000, 240_000),
-    "gpt-oss-20b": (70_000, 300_000),
-    "gemma-3-12b": (90_000, 290_000),
-    "nova-2-lite": (330_000, 2_750_000),
-}
-LAMBDA_GB_SECOND = 13_333_400  # Arm
-LAMBDA_REQUEST = 200_000
 MB_PER_CPU = 1769  # Lambda gives one full CPU at this memory size
 
 PROMPT_TOKENS = {"p1": 700, "p2": 520, "p3": 380, "p4": 260, "p5": 160, "p6": 90}
 TIME_LIMIT_S = 6.0  # a slower job counts as wrong; without this the smallest memory always wins
 
-SEARCH = range(0, 40)
-CHOOSE = range(40, 1040)  # a race uses the first 360 of these unless told otherwise
-UNSEEN = range(2000, 4000)  # far more than the real project will have, to judge fairly
+UNSEEN = range(2000, 4000)  # more than the real project has, to judge fairly
 
 
 class World:
@@ -87,11 +75,7 @@ class World:
     def cost(self, g):
         """Cost of one job, in whole picodollars."""
         tokens_in, tokens_out = self._tokens(g)
-        price_in, price_out = TOKEN_PRICE[g.model]
-        model = tokens_in * price_in + tokens_out * price_out
-        billed_ms = math.ceil(self.seconds(g) * 1000)
-        compute = g.memory_mb * billed_ms * LAMBDA_GB_SECOND // (1024 * 1000)
-        return model + compute + LAMBDA_REQUEST
+        return job_cost(g.model, tokens_in, tokens_out, g.memory_mb, math.ceil(self.seconds(g) * 1000))
 
     def unseen_accuracy(self, g):
         return sum(self.run(g, i)[0] for i in UNSEEN) / len(UNSEEN)

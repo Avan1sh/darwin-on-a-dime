@@ -7,20 +7,23 @@ Keep each list to its last five lines. Older history is in the commits.
 ## Avanish: agents
 
 **Last done**
+- 2026-12-23: evolution engine (`agents/evolution`): earning, bankruptcy, children, both rivals, and replay of recorded jobs. The practice race now runs on it
+- 2026-12-23: stricter final choice. In the $2 practice race, failed picks fell from 37% to 6% on the same races
 - 2026-12-23: `solve()`, the agent itself, ready for KV's runner (`agents/reader`). It follows `contracts/README.md`
 - 2026-12-23: 1,400 invoices with answers, the scorer and a no-AI baseline (`agents/invoices`)
 - 2026-12-23: practice race with simulated models (`agents/practice`)
 
 **Doing next**
 - Improve the prompts on the 40 search invoices with a free local model
-- Real evolution code that uses `solve()`, replacing the practice world
-- Before any paid run: make the final choice stricter, because 34% of evolution's picks failed in the practice race
+- Make evolution beat early stopping more clearly, once there are real recorded results to test on
 
 **Blocked by**
 - Nothing
 
 **Needs from KV**
-- `call_model` should send temperature 0, so the same job gives the same answer and results can be replayed. Please add it to `contracts/README.md`
+- A penalty for wrong answers in the runner, three times the reward. Without it 75% of agents under 60% accuracy never went bankrupt in practice. It changes `contracts/`, so we both have to agree
+- For the results table: save each job result as one JSON line, recorded at 2048 MB, plus a few invoices at the other sizes. `agents/evolution/record.py` reads that
+- For live runs: something with the same calls as `Run` in `agents/evolution/bench.py`
 - How the first real model calls go once AWS verifies the account
 
 ## KV: cloud

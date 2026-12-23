@@ -132,7 +132,7 @@ The key decision comes at the end of week 4, before any time goes into the dashb
 
 ## The experiment
 
-**A handful of live runs cannot prove that evolution wins.** In the practice race at $2, evolution beat plain random search 164 to 76, with 60 ties. Even with a real advantage that size, the chance of winning five decisive races out of five is only about 15%. Beating the stronger baseline is closer, at 138 to 91, and needs about 200 races. Plan for 300. These practice numbers come from invented models, so they test the method and are not results.
+**A handful of live runs cannot prove that evolution wins.** In the practice race at $2, evolution beat plain random search 175 to 91, with 34 ties. Even with a real advantage that size, the chance of winning five decisive races out of five is only about 12%. Beating the stronger baseline is closer, at 147 to 111, so plan for at least 300 races. These practice numbers come from invented models, so they test the method and are not results.
 
 The fix is to record once and replay many times:
 
@@ -145,7 +145,7 @@ The fix is to record once and replay many times:
 
 - Evolution and random search get the same spending in each race. Compare them at several budgets, not one.
 - Add a stronger baseline: random search that drops weak setups early. Beating only plain random search is a weak claim.
-- Split the 1,400 invoices: 40 for searching, 360 for choosing the winner, 1,000 touched once at the end. With only 60 for choosing, 68% of evolution’s picks failed on unseen invoices in the $2 practice race. With 360 it was 34%, which is still high, so expect to need a stricter pass mark.
+- Split the 1,400 invoices: 40 for searching, 360 for choosing the winner, 1,000 touched once at the end. With only 60 for choosing, 68% of evolution’s picks failed on unseen invoices in the $2 practice race. With 360 it was still 37%. Now a pick must also be shown to pass with about 95% confidence, and half of the budget is kept for that. Failures fell to 6%.
 - An agent passes if its accuracy is within 2 percentage points of the starting agent. The winner is the cheapest agent that passes.
 - Set the reward so that the starting agent roughly breaks even. Fix it before the real races.
 - Write down the success rule before week 4: evolution wins significantly more races (p < 0.05) at two or more budgets.
@@ -201,4 +201,4 @@ A run of 16 agents, 12 generations and 30 invoices is 5,760 jobs. An even mix of
 
 ## Sources
 
-Prices come from the AWS price lists for us-east-1: [Bedrock](https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/AmazonBedrock/current/us-east-1/index.json), published 22 December 2026, and [Lambda](https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/AWSLambda/current/us-east-1/index.json), published 10 December 2026. The practice numbers come from 300 simulated races per budget, run with the code in agents/practice, seeds 1000 to 1299. Papers and AWS pages are linked where they are used.
+Prices come from the AWS price lists for us-east-1: [Bedrock](https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/AmazonBedrock/current/us-east-1/index.json), published 22 December 2026, and [Lambda](https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/AWSLambda/current/us-east-1/index.json), published 10 December 2026. The practice numbers come from 300 simulated races per budget, run with the code in agents/practice, seeds 2000 to 2299. The 68% comes from an earlier version, on seeds 1000 to 1299. Papers and AWS pages are linked where they are used.

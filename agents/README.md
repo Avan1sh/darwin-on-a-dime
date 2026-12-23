@@ -49,12 +49,29 @@ Invoices 0 to 39 are for searching, 40 to 399 for choosing the winner, and 400 t
 
 **Limits.** Every invoice comes from four layouts written by us, so real invoices will be harder. They are plain text for now; PDF versions come later.
 
+## Evolution
+
+Agents earn a reward for a right answer, pay for every job, and lose three rewards for a wrong one. Those that run out of money go bankrupt. The five most profitable have children that differ by one gene, or sometimes two.
+
+| File | What it does |
+| --- | --- |
+| `evolution/genome.py` | What an agent is made of, and how a child changes. The genome id spells out the genes |
+| `evolution/search.py` | Evolution and its two rivals: random search, and random search that drops weak setups early |
+| `evolution/choose.py` | The final decision, the same for all three |
+| `evolution/bench.py` | Runs jobs and keeps the money without AWS. A version for AWS offers the same few calls |
+| `evolution/record.py` | Runs the real `solve()` once per setup and invoice, then replays the saved results for free |
+| `evolution/prices.py` | AWS list prices |
+
+**The final decision** uses half of the budget. A candidate starts again on the 360 choosing invoices, which played no part in the search. It passes only if we can be about 95% sure that it is within 2 points of the starting agent. The cheapest one that passes wins. If none passes, the starting agent stays.
+
+**Before a paid run:** the ledger pays rewards but has no penalty for a wrong answer yet. Without one, 75% of the practice agents that got under 60% right never went bankrupt.
+
 ## Practice race
 
-A free rehearsal of the main experiment. It needs Python 3.10 or newer and nothing else: no AWS, no installs.
+A free rehearsal of the main experiment, with the real evolution code. It needs Python 3.10 or newer and nothing else: no AWS, no installs.
 
 ```
-python -m agents.practice.race                          # 200 races at three budgets, a few minutes
+python -m agents.practice.race                          # 200 races at three budgets, about a minute
 python -m agents.practice.race --races 50               # quicker
 python -m agents.practice.race --races 50 --tree tree.html   # also draw a family tree
 python -m unittest discover -s agents/tests -t .        # tests
@@ -62,22 +79,18 @@ python -m unittest discover -s agents/tests -t .        # tests
 
 **The models are invented.** Token and Lambda prices are real, but accuracy, token counts and speed are made up in `practice/world.py`. The race tests the program and the experiment design. It says nothing about real models.
 
-| File | What it does |
-| --- | --- |
-| `practice/genome.py` | What an agent is made of, and how a child changes |
-| `practice/world.py` | Invented models and invoices, real prices |
-| `practice/search.py` | Evolution, random search, and random search that drops weak setups early |
-| `practice/race.py` | Runs the races and counts wins |
-| `practice/tree.py` | Draws the family tree |
-
 ### What the practice race shows
 
-300 races per budget, seeds 1000 to 1299 (`--races 300 --first-seed 1000`), wins–losses–ties for evolution:
+300 races per budget, seeds 2000 to 2299 (`--races 300 --first-seed 2000`), wins–losses–ties for evolution:
 
 | Budget per race | Against random search | Against early stopping |
 | --- | --- | --- |
-| $0.50 | 112–73–115 | 93–108–99 |
-| $1.00 | 136–106–58 | 118–113–69 |
-| $2.00 | 164–76–60 | 138–91–71 |
+| $0.50 | 115–67–118 | 91–96–113 |
+| $1.00 | 162–86–52 | 133–119–48 |
+| $2.00 | 175–91–34 | 147–111–42 |
 
-Winning more races is not the whole story. A pick that fails on unseen invoices saves nothing, and at $2 evolution's picks failed 34% of the time against 30% for random search. Averaged over all races, evolution's final cost was slightly higher: 42% of the starting agent's, against 38%.
+Early stopping is the rival to worry about: evolution clearly beats it only at $2, and the plan asks for a clear win at two budgets.
+
+The stricter final decision matters more than the search method. At $2 on these same races, the older rule let evolution pick an agent that failed on unseen invoices 37% of the time. Now it is 6%. The price is that 17% of the races end with no winner, and with $0.50 it is about half. The new rule was set on seeds 0 to 199 and then checked once on these.
+
+Averaged over all races at $2, evolution's final cost is 29% of the starting agent's, against 28% for random search and 25% for early stopping. It wins more races, but loses more when it goes wrong.

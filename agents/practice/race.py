@@ -3,7 +3,8 @@
     python -m agents.practice.race                 200 races at three budgets
     python -m agents.practice.race --tree tree.html   also draw one family tree
 
-Everything about the models is invented. See world.py.
+The search code is the real one, from agents/evolution. Everything about the models is
+invented. See world.py.
 """
 
 import argparse
@@ -13,28 +14,41 @@ from functools import partial
 from math import comb
 from statistics import mean
 
-from .genome import START
-from .search import ACCURACY_MARGIN, early_stop, evolve, random_search
-from .world import PICO, World
+from ..evolution.bench import Bench
+from ..evolution.choose import CHOOSE, MARGIN, search_and_choose
+from ..evolution.genome import START
+from ..evolution.prices import PICO
+from ..evolution.search import METHODS, SEARCH, fair_reward
+from .world import World
 
 BUDGETS = (0.50, 1.00, 2.00)
 
 
+def run_method(name, world, budget, seed):
+    """(winning genome, every agent tried)"""
+    accuracy = mean(world.run(START, i)[0] for i in SEARCH)
+    start_marks = [world.run(START, i)[0] for i in CHOOSE]
+    winner, agents = search_and_choose(
+        METHODS[name], Bench(world.run), int(budget * PICO), fair_reward(accuracy, world.cost(START)),
+        start_marks, world.cost(START), random.Random(f"{name}-{seed}"),
+    )
+    return (winner.genome if winner else START), agents
+
+
 def judge(world, genome):
     """(cost per job, passed) on unseen invoices. A failed pick saves nothing."""
-    passed = world.unseen_accuracy(genome) >= world.unseen_accuracy(START) - ACCURACY_MARGIN
+    passed = world.unseen_accuracy(genome) >= world.unseen_accuracy(START) - MARGIN
     return (world.cost(genome) if passed else world.cost(START)), passed
 
 
-def race(budget, choosing, seed):
+def race(budget, seed):
     """One race in one invented world. All methods get the same world and money."""
-    world, money = World(seed), int(budget * PICO)
-    picks = {
-        "evolution": evolve(world, money, random.Random(f"evolve-{seed}"), choosing)[0],
-        "random": random_search(world, money, random.Random(f"random-{seed}"), choosing),
-        "early stop": early_stop(world, money, random.Random(f"early-{seed}"), choosing),
-    }
-    return {name: (*judge(world, g), world.cost(START)) for name, g in picks.items()}
+    world = World(seed)
+    results = {}
+    for name in METHODS:
+        genome, _ = run_method(name, world, budget, seed)
+        results[name] = (*judge(world, genome), world.cost(START), genome == START)
+    return results
 
 
 def compare(results, rival):
@@ -58,8 +72,6 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--races", type=int, default=200)
     parser.add_argument("--budgets", type=float, nargs="+", default=BUDGETS)
-    parser.add_argument("--choosing", type=int, default=360,
-                        help="fresh invoices used to choose the winner (default 360)")
     parser.add_argument("--first-seed", type=int, default=0)
     parser.add_argument("--tree", metavar="FILE", help="write one family tree as a web page")
     args = parser.parse_args()
@@ -73,13 +85,14 @@ def main():
     seeds = range(args.first_seed, args.first_seed + args.races)
     with ProcessPoolExecutor() as pool:
         for budget in args.budgets:
-            results = list(pool.map(partial(race, budget, args.choosing), seeds, chunksize=5))
+            results = list(pool.map(partial(race, budget), seeds, chunksize=5))
             print(f"${budget:.2f} per race, {len(results)} races")
             for name in results[0]:
                 cost = mean(r[name][0] / r[name][2] for r in results)
                 failed = mean(not r[name][1] for r in results)
-                print(f"  {name:<11} final cost {cost:4.0%} of the starting agent, "
-                      f"{failed:4.0%} of picks fail on unseen invoices")
+                kept = mean(r[name][3] for r in results)
+                print(f"  {name:<11} final cost {cost:4.0%} of the starting agent, {failed:4.0%} of races "
+                      f"pick a failure, {kept:4.0%} find nothing")
             for rival in ("random", "early stop"):
                 win, lose, tie = compare(results, rival)
                 print(f"  evolution v {rival:<11} {win} won, {lose} lost, {tie} tied "
