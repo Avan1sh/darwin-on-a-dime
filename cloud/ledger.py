@@ -7,7 +7,7 @@ One DynamoDB table holds everything, under the keys `run_id` and `item`:
 
     run                       unspent, held, stopped
     agent#<agent>             available, held, holds, status, and totals of what it paid and earned
-    job#<agent>#<invoice>     finished, and the ledger entry once it is
+    job#<agent>#<invoice>     state, totals so far, and the entry and result once finished
 
 `held` is money set aside. An agent's balance is `available` plus `held`, and `holds`
 says which call each part of `held` is for.
@@ -21,6 +21,10 @@ Many jobs change the same rows at the same time, so three rules keep the money r
    leaves money set aside, so a run can spend less than its limit but never more.
 3. Changes to an agent carry a label, which is stored in `holds`. If the network fails
    and a change is sent twice, the label shows that it was already made.
+
+A job is `open` while a worker has it, `paused` when it has to be tried again later, and
+`finished` at the end. Its totals add up over all tries, so the one ledger entry it gets
+explains everything it cost.
 """
 
 import random
@@ -34,6 +38,9 @@ from botocore.exceptions import ClientError, ConnectionError as NotConnected, HT
 from .prices import PRICE_LIST_VERSION
 
 ATTEMPTS = 12
+
+# What a job adds up over its tries, besides money.
+USAGE = ("input_tokens", "output_tokens", "billed_ms")
 
 # DynamoDB refused these, so nothing changed and trying again is always safe.
 TOO_BUSY = {"ProvisionedThroughputExceededException", "RequestLimitExceeded", "ThrottlingException"}
@@ -54,7 +61,7 @@ class RunStopped(Exception):
 
 
 class AlreadyExists(Exception):
-    """This run, agent or job was already opened, so it must not be paid for again."""
+    """This run, agent or job was opened before, so it must not be paid for again."""
 
 
 def dynamodb_client():
@@ -88,6 +95,8 @@ def _pause(attempt):
 
 
 def _typed(value):
+    if value is None:
+        return {"NULL": True}
     if isinstance(value, bool):
         return {"BOOL": value}
     if isinstance(value, dict):
@@ -99,6 +108,8 @@ def _plain(typed):
     (kind, value), = typed.items()
     if kind == "M":
         return {name: _plain(part) for name, part in value.items()}
+    if kind == "NULL":
+        return None
     return int(value) if kind == "N" else value
 
 
@@ -123,8 +134,21 @@ class Ledger:
         )
 
     def open_job(self, agent_id, invoice_id):
-        self._create(f"job#{agent_id}#{invoice_id}", finished=False)
-        return Job(self, agent_id, invoice_id)
+        """Start a job, or go on with a paused one."""
+        item = f"job#{agent_id}#{invoice_id}"
+        totals = dict.fromkeys(("model_cost", "compute_cost", *USAGE), 0)
+        try:
+            self._create(item, state="open", **totals)
+        except AlreadyExists:
+            label = uuid.uuid4().hex
+            reopened, row = self._change(
+                item, "SET #state = :open, created_by = :label", "#state = :paused",
+                names={"state": "state"}, open="open", paused="paused", label=label,
+            )
+            if not reopened and row.get("created_by") != label:
+                raise
+            totals = {name: row[name] for name in totals}
+        return Job(self, agent_id, invoice_id, totals)
 
     # Looking and stopping
 
@@ -217,11 +241,11 @@ class Ledger:
 class Job:
     """One agent's attempt at one invoice. Used by one worker at a time."""
 
-    def __init__(self, ledger, agent_id, invoice_id):
+    def __init__(self, ledger, agent_id, invoice_id, totals):
         self.ledger = ledger
         self.agent_id = agent_id
         self.invoice_id = invoice_id
-        self.model_cost = 0
+        self.totals = totals  # over all tries
         self.closed = False
         self.holds = {}  # label: amount
         self._agent = f"agent#{agent_id}"
@@ -245,41 +269,60 @@ class Job:
         if label is None:
             raise ValueError(f"{self._label} has not set {reserved} aside")
         self._close_holds([label], model_cost=cost)
-        self.model_cost += cost
+        self.totals["model_cost"] += cost
 
-    def finish(self, compute_cost, reward):
-        """Charge the compute, pay the reward and return the ledger entry.
+    def pause(self, compute_cost, usage):
+        """Stop for now, through no fault of the agent. What this try used is still charged.
 
-        Money still set aside for this job, such as for its compute, is given back first.
+        `open_job` goes on with the job later.
         """
-        self._must_be_open()
-        if not self.holds:
-            self._hold(0, "attribute_exists(run_id)")  # only for its label, see rule 3
-        agent = self._close_holds(list(self.holds), compute_cost=compute_cost, reward=reward)
-        self.closed = True
+        self._close(compute_cost, 0, usage)
+        self._save(state="paused", **self.totals)
+
+    def finish(self, compute_cost, reward, usage, **result):
+        """Charge the compute, pay the reward, save the result and return the ledger entry.
+
+        `usage` holds this try's tokens and milliseconds. `result` is saved with the entry.
+        """
+        agent = self._close(compute_cost, reward, usage)
         entry = {
             "run_id": self.ledger.run_id,
             "agent_id": self.agent_id,
             "invoice_id": self.invoice_id,
-            "model_cost_pusd": self.model_cost,
-            "compute_cost_pusd": compute_cost,
+            "model_cost_pusd": self.totals["model_cost"],
+            "compute_cost_pusd": self.totals["compute_cost"],
             "reward_pusd": reward,
             "balance_after_pusd": agent["available"] + agent["held"],
             "status": agent["status"],
             "price_list_version": PRICE_LIST_VERSION,
         }
-        saved = {name: value for name, value in entry.items() if name != "run_id"} | {"finished": True}
+        saved = {name: value for name, value in entry.items() if name != "run_id"}
+        self._save(state="finished", **self.totals, **saved, **result)
+        return entry
+
+    def _close(self, compute_cost, reward, usage):
+        """Give back what is still set aside, charge the compute and pay the reward."""
+        self._must_be_open()
+        if not self.holds:
+            self._hold(0, "attribute_exists(run_id)")  # only for its label, see rule 3
+        agent = self._close_holds(list(self.holds), compute_cost=compute_cost, reward=reward)
+        self.closed = True
+        self.totals["compute_cost"] += compute_cost
+        for name in USAGE:
+            self.totals[name] += usage[name]
+        return agent
+
+    def _save(self, **values):
         self.ledger._change(
             f"job#{self.agent_id}#{self.invoice_id}",
-            "SET " + ", ".join(f"#{name} = :{name}" for name in saved),
+            "SET " + ", ".join(f"#{name} = :{name}" for name in values),
             "attribute_exists(run_id)",
-            names={name: name for name in saved}, **saved,
+            names={name: name for name in values}, **values,
         )
-        return entry
 
     def _must_be_open(self):
         if self.closed:
-            raise ValueError(f"{self._label} is already finished")
+            raise ValueError(f"{self._label} is no longer open")
 
     def _reserve_from_run(self, amount):
         done, run = self.ledger._change(
