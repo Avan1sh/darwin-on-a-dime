@@ -7,21 +7,21 @@ Keep each list to its last five lines. Older history is in the commits.
 ## Avanish: agents
 
 **Last done**
+- 2026-12-23: `solve()`, the agent itself, ready for KV's runner (`agents/reader`). It follows `contracts/README.md`
 - 2026-12-23: 1,400 invoices with answers, the scorer and a no-AI baseline (`agents/invoices`)
 - 2026-12-23: practice race with simulated models (`agents/practice`)
 
 **Doing next**
-- Agree the shared formats with KV
-- Write `solve()`, the agent that asks a model to read an invoice
+- Improve the prompts on the 40 search invoices with a free local model
+- Real evolution code that uses `solve()`, replacing the practice world
 - Before any paid run: make the final choice stricter, because 34% of evolution's picks failed in the practice race
 
 **Blocked by**
 - Nothing
 
 **Needs from KV**
-- GitHub username, for repository access
-- Comments on the drafts in `contracts/`
-- OK with an invoice being `{"invoice_id", "text"}`? Use `agents.invoices.baseline.solve` as a stand-in agent until the real one exists
+- `call_model` should send temperature 0, so the same job gives the same answer and results can be replayed. Please add it to `contracts/README.md`
+- How the first real model calls go once AWS verifies the account
 
 ## KV: cloud
 

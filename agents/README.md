@@ -2,6 +2,28 @@
 
 The invoice-reading agent, scoring, evolution and random search. Owner: Avanish.
 
+## The agent
+
+`reader/solve.py` holds `solve(genome, invoice, call_model)`, the function KV's runner calls. The genome decides how it works:
+
+| Gene | Effect |
+| --- | --- |
+| `prompt_id` | `p1` spells out every rule. Each version after it drops something, down to `p6`, which only names the fields |
+| `examples` | 0, 1 or 3 worked examples, taken from outside the 1,400 invoices so no test question leaks |
+| `input_mode` | `trimmed` squeezes gaps and cuts the middle of long invoices, which costs fewer tokens |
+| `checking_step` | A second call that compares the first answer with the invoice |
+
+The prompt is ordered instructions, examples, invoice. The model reads and plain code calculates: code turns `16.230,68` into `16230.68` and `€` into `EUR`, and adds "net 30 days" to the issue date.
+
+To try it with a free model on your own computer, install [Ollama](https://ollama.com), then:
+
+```
+ollama pull gemma3:4b
+python -m agents.reader.try_local --model gemma3:4b --prompt p2 --invoices 10
+```
+
+It prints every mistake, which is the fastest way to improve a prompt.
+
 ## Invoices and scorer
 
 ```
