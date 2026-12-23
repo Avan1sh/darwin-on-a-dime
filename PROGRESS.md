@@ -29,19 +29,22 @@ Keep each list to its last five lines. Older history is in the commits.
 ## KV: cloud
 
 **Last done**
+- 2026-12-23: ledger now uses single-row updates instead of transactions, so 480 parallel jobs no longer cancel each other (simulated AWS only)
+- 2026-12-23: fixed the four review points on the ledger: lost jobs, failed calls that may be billed, DynamoDB cost, cloud tests on GitHub
+- 2026-12-23: ledger and `call_model`, tested on a simulated AWS only (`cloud/ledger.py`, `cloud/metered.py`)
 - 2026-12-23: AWS account created with a $5 monthly budget; wrote `cloud/check_models.py` to test the five models (not run on the account yet)
 - 2026-12-23: proposed how `call_model` works, in `contracts/README.md`
 
 **Doing next**
 - Run `cloud/check_models.py` to confirm that the five models respond
 - Confirm sign-in security on the AWS account
+- Write the runner that joins `solve()`, `call_model`, the scorer and the ledger
 
 **Blocked by**
 - AWS has not verified the new account yet, so CloudShell and the model check have to wait
-- Repository access is sorted (GitHub username: Kevendrasp27)
 
 **Needs from Avanish**
-- Review of the `call_model` proposal in `contracts/README.md`
+- Another look at the ledger pull request. Your four points are fixed, `cloud/ledger.py` is rewritten for full load, and `contracts/README.md` now says temperature 0
 
 ## Decisions
 
