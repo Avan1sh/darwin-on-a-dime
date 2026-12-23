@@ -54,7 +54,7 @@ You share the data formats, the report, the demo and the review of each other’
 | Job result | KV’s runner, using Avanish’s scorer | run, agent, genome and invoice ids; correct or not; input and output tokens; billed milliseconds; error |
 | Ledger entry | KV | model cost, compute cost, reward, balance after, alive or bankrupt, price list version |
 
-Store money as whole picodollars (trillionths of a dollar), never as decimals. One Nova Micro input token costs 35 picodollars, so smaller units would lose accuracy.
+Store money as whole picodollars (trillionths of a dollar), never as decimals. One Nova Micro input token costs 35,000 picodollars and one millisecond of the smallest Lambda about 3,300, so rounding to cents would lose almost everything.
 
 ### The one function between you
 
@@ -90,7 +90,7 @@ Live family tree (web page)
 - **Agents are records, not servers.** Four Lambda functions, one per memory size, load any genome. A bankrupt agent is marked dead and the ledger refuses its calls. This is simpler than creating and deleting a function per agent.
 - **Reserve before paying.** The ledger sets aside the worst-case cost of a call, makes the call, then corrects to the real cost. Two parallel calls cannot overspend one balance.
 - **Charge list price for compute.** Lambda’s monthly free tier would otherwise make compute look free and hide the memory trade-off.
-- **Give Lambda some real work.** If it only waits for the model, the smallest memory size will probably always win and that gene is pointless. Extract text from the invoice PDF inside Lambda so that memory affects speed.
+- **Set a time limit per job.** Lambda gives a function processing power in proportion to its memory, so less memory is slower but rarely dearer. Without a limit, the smallest size always wins and that gene is pointless. Extract the PDF text inside Lambda and count jobs over 6 seconds as wrong. Adjust the limit after real timings in week 4.
 - **Use us-east-1.** The prices in this plan are for that region.
 
 ### What can change in a child
@@ -108,35 +108,35 @@ That is 1,440 setups. A child changes one gene, or occasionally two.
 
 ## Twelve-week plan
 
-The key decision comes at the end of week 4, before any time goes into the dashboard. The dates assume a start on Monday 4 January 2027 and a finish on 28 March; shift them to fit your college deadline.
+The key decision comes at the end of week 4, before any time goes into the dashboard. There is no submission date, so the dates are a suggested pace, not deadlines. They assume a start on Monday 4 January 2027.
 
 | Week | Avanish | KV | Done when |
 | --- | --- | --- | --- |
-| 1 (4 Jan) | Run the practice code; read the four papers; draft the genome format | AWS account, sign-in security, budget alerts; confirm the five models respond | Both approve the shared formats; one real model call is priced correctly |
-| 2 (11 Jan) | 200 invoices with correct answers; scorer with tests | `call_model` with token counting and cost; first Lambda function | One agent processes one invoice on AWS |
+| 1 (4 Jan) | Run the practice race; read the four papers; settle the genome format | AWS account, sign-in security, budget alerts; confirm the five models respond | Both approve the shared formats; one real model call is priced correctly |
+| 2 (11 Jan) | Generate 1,400 invoices with correct answers; scorer with tests | `call_model` with token counting and cost; first Lambda function | One agent processes one invoice on AWS |
 | 3 (18 Jan) | `solve()` with all genes; starting agent’s accuracy measured | Ledger with reserve and settle; hard spending limit; four memory sizes | The limit stops a test run at $0.05 |
 | 4 (25 Jan) | Evolution and random search replayed on recorded results | Record the results table; time each memory size | **Decision: does evolution win?** |
 | 5–6 (1 Feb) | Improve mutation, following the week 4 result; add the stronger baseline | Step Functions run; failed jobs retried without double charging | A full generation runs without anyone touching it |
 | 7–8 (15 Feb) | First live runs; compare them with the replays | Live family tree; first check against the AWS bill | A live run finishes inside its $2 limit |
-| 9 (1 Mar) | Final test on unseen invoices | Five live runs; bill check within 5% | The main graph is final |
+| 9 (1 Mar) | Final test on unseen invoices | Three live runs; bill check within 5% | The main graph is final |
 | 10 (8 Mar) | Second job type, only if on schedule | Tear-down and rebuild from code | The system rebuilds from the repository |
 | 11–12 (15 Mar) | Report: method, results, limits | Report: architecture, cost accuracy; recorded demo as backup | Report submitted, demo rehearsed twice |
 
 ### Start here
 
-- [ ] Avanish: run `python evolve.py` from the practice zip and add that code to the repository
+- [ ] Avanish: run `python -m agents.practice.race` and read the three search methods
 - [ ] Avanish: read the simulated market paper
 - [ ] KV: set up the AWS account and a $5 budget alert
-- [ ] KV: send your GitHub username to Avanish for repository access
+- [ ] KV: send your GitHub username to Avanish for repository access, and read PROGRESS.md
 - [ ] Both: a 45-minute call to agree the shared formats
 
 ## The experiment
 
-**Five live runs cannot prove that evolution wins.** In the practice results, evolution won 60 races and lost 28. If the real advantage is that size, there is only about a 15% chance of winning five decisive races out of five. You need about 49 decisive races for a reliable answer.
+**A handful of live runs cannot prove that evolution wins.** In the practice race at $2, evolution beat plain random search 164 to 76, with 60 ties. Even with a real advantage that size, the chance of winning five decisive races out of five is only about 15%. Beating the stronger baseline is closer, at 138 to 91, and needs about 200 races. Plan for 300. These practice numbers come from invented models, so they test the method and are not results.
 
 The fix is to record once and replay many times:
 
-1. Leave memory out and run each of the 360 remaining setups on the same 40 invoices. That is 14,400 jobs. Save every answer, token count and time.
+1. Leave memory out and run each of the 360 remaining setups on the same 40 invoices. That is 14,400 jobs. Run the 360 choosing invoices only for setups that a race wants to pick. Save every answer, token count and time.
 2. Time the four memory sizes separately and use those timings to price compute.
 3. Replay hundreds of evolution and random races from the saved table, at no model cost.
 4. Use live runs to show that the replays match reality, and for the demo.
@@ -145,7 +145,7 @@ The fix is to record once and replay many times:
 
 - Evolution and random search get the same spending in each race. Compare them at several budgets, not one.
 - Add a stronger baseline: random search that drops weak setups early. Beating only plain random search is a weak claim.
-- Split the 200 invoices: 40 for searching, 60 for choosing the winner, 100 touched once at the end.
+- Split the 1,400 invoices: 40 for searching, 360 for choosing the winner, 1,000 touched once at the end. With only 60 for choosing, 68% of evolution’s picks failed on unseen invoices in the $2 practice race. With 360 it was 34%, which is still high, so expect to need a stricter pass mark.
 - An agent passes if its accuracy is within 2 percentage points of the starting agent. The winner is the cheapest agent that passes.
 - Set the reward so that the starting agent roughly breaks even. Fix it before the real races.
 - Write down the success rule before week 4: evolution wins significantly more races (p < 0.05) at two or more budgets.
@@ -170,10 +170,10 @@ A run of 16 agents, 12 generations and 30 invoices is 5,760 jobs. An even mix of
 
 | Spending | Limit |
 | --- | --- |
-| Recorded results table | $10 |
-| Five live runs at $2 each | $10 |
-| Prompt rewriting or second job type | $5 |
-| Reserve | $5 |
+| Recorded results table, including choosing invoices | $15 |
+| Three live runs at $2 each | $6 |
+| Final test on unseen invoices, then prompt rewriting or a second job type | $7 |
+| Reserve | $2 |
 
 ### Protection against a surprise bill
 
@@ -195,10 +195,10 @@ A run of 16 agents, 12 generations and 30 invoices is 5,760 jobs. An even mix of
 
 ## Still open
 
-- The college submission date and any required report format.
+- Any report format your college requires.
 - Whether KV’s AWS account is new enough for credits.
 - Licences for public invoice sets. Start with generated invoices, and check the licence of a set such as FATURA before using it.
 
 ## Sources
 
-Prices come from the AWS price lists for us-east-1: [Bedrock](https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/AmazonBedrock/current/us-east-1/index.json), published 22 December 2026, and [Lambda](https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/AWSLambda/current/us-east-1/index.json), published 10 December 2026. The practice results come from the practice-run text and were not re-run. Papers and AWS pages are linked where they are used.
+Prices come from the AWS price lists for us-east-1: [Bedrock](https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/AmazonBedrock/current/us-east-1/index.json), published 22 December 2026, and [Lambda](https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/AWSLambda/current/us-east-1/index.json), published 10 December 2026. The practice numbers come from 300 simulated races per budget, run with the code in agents/practice, seeds 1000 to 1299. Papers and AWS pages are linked where they are used.

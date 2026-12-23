@@ -6,7 +6,7 @@ Each agent reads invoices and is charged the real AWS price for every model call
 
 **The question:** does evolution find a cheap, accurate agent with less spending than random search does?
 
-**Status:** planning. There are no results yet.
+**Status:** planning, with a [practice race](agents/README.md) on simulated models. There are no real results yet.
 
 ## Team
 
@@ -18,7 +18,7 @@ Each agent reads invoices and is charged the real AWS price for every model call
 
 ## Where to start
 
-1. Read the [build plan](docs/PLAN.md).
+1. Read the [build plan](docs/PLAN.md), then [PROGRESS.md](PROGRESS.md) for who is doing what now.
 2. Agree the draft [shared formats](contracts/README.md). The two halves of the project meet only there.
 3. Follow the week 1 tasks in the plan.
 

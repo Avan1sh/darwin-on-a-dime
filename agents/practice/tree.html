@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Practice family tree</title>
+<style>
+  :root { color-scheme: light dark; --bg: #fff; --ink: #1d2430; --soft: #667085; --line: #c9ced8;
+          --alive: #2f7d5b; --retired: #4b74b8; --bankrupt: #c4472f; --winner: #b98100; }
+  @media (prefers-color-scheme: dark) { :root { --bg: #14171c; --ink: #e9ecf1; --soft: #9aa3b2; --line: #3b424e;
+          --alive: #5cc096; --retired: #86a9e6; --bankrupt: #ee7e67; --winner: #f0bd45; } }
+  body { margin: 0; padding: 24px; background: var(--bg); color: var(--ink); font: 15px/1.5 system-ui, sans-serif; }
+  h1 { font-size: 22px; margin: 0; }
+  p { margin: 4px 0 16px; color: var(--soft); max-width: 70ch; }
+  .bar { display: flex; flex-wrap: wrap; gap: 12px 20px; align-items: center; margin-bottom: 12px; }
+  button { font: inherit; padding: 6px 16px; border: 1px solid var(--line); border-radius: 6px; background: none; color: inherit; cursor: pointer; }
+  .key i { display: inline-block; width: 11px; height: 11px; border-radius: 50%; margin: 0 5px 0 12px; }
+  #scroll { overflow-x: auto; }
+  #info { min-height: 3em; }
+  circle { cursor: pointer; }
+</style>
+<h1>Practice family tree</h1>
+<p>The models here are invented, so these numbers are not results. Each dot is an agent, placed in the generation it was born. A lower dot costs less per job. __VERDICT__</p>
+<div class="bar">
+  <button id="play">Play</button>
+  <label>Generation <input id="gen" type="range" min="0"> <output id="now"></output></label>
+  <span class="key"><i style="background:var(--alive)"></i>alive<i style="background:var(--retired)"></i>retired<i style="background:var(--bankrupt)"></i>bankrupt<i style="background:var(--winner)"></i>winner</span>
+</div>
+<div id="scroll"><svg id="tree" role="img" aria-label="Family tree of agents by generation and cost"></svg></div>
+<div id="info">Select a dot to see its settings.</div>
+<script>
+const agents = __AGENTS__;
+const $ = id => document.getElementById(id), NS = "http://www.w3.org/2000/svg";
+const last = Math.max(...agents.map(a => a.died ?? a.born));
+const W = Math.max(900, last * 46 + 120), H = 460, topEdge = 16, bottom = H - 32;
+const lo = Math.log(Math.min(...agents.map(a => a.cost)) * 0.9), hi = Math.log(Math.max(...agents.map(a => a.cost)) * 1.1);
+const x = a => 80 + a.born * (W - 110) / Math.max(1, last) + (a.n * 7 % 5 - 2) * 4;
+const y = cost => topEdge + (hi - Math.log(cost)) / (hi - lo) * (bottom - topEdge);
+const add = (name, attrs, text) => {
+  const e = document.createElementNS(NS, name);
+  for (const k in attrs) e.setAttribute(k, attrs[k]);
+  if (text) e.textContent = text;
+  return $("tree").appendChild(e);
+};
+function draw(now) {
+  const svg = $("tree"); svg.replaceChildren();
+  svg.setAttribute("viewBox", `0 0 ${W} ${H}`); svg.setAttribute("width", W); svg.setAttribute("height", H);
+  for (const c of [0.0001, 0.0002, 0.0005, 0.001, 0.002]) if (Math.log(c) > lo && Math.log(c) < hi) {
+    add("line", {x1: 60, x2: W, y1: y(c), y2: y(c), stroke: "var(--line)", "stroke-opacity": .5});
+    add("text", {x: 0, y: y(c) + 4, "font-size": 12, fill: "var(--soft)"}, "$" + c);
+  }
+  const born = agents.filter(a => a.born <= now);
+  for (const a of born) if (a.parent !== null) {
+    const p = agents[a.parent];
+    add("line", {x1: x(p), y1: y(p.cost), x2: x(a), y2: y(a.cost), stroke: "var(--line)"});
+  }
+  for (const a of born) {
+    const done = a.died !== null && a.died <= now, win = a.winner && now === last;
+    const fate = win ? "winner" : done ? a.fate : "alive";
+    const dot = add("circle", {cx: x(a), cy: y(a.cost), r: win ? 9 : 5, fill: `var(--${fate})`, "fill-opacity": fate === "bankrupt" ? .55 : 1});
+    dot.addEventListener("click", () => {
+      const g = a.genes;
+      $("info").textContent = `Agent ${a.n}, ${fate}: ${g.model}, prompt ${g.prompt_id}, ${g.examples} examples, ${g.input_mode} text, checking ${g.checking_step ? "on" : "off"}, ${g.memory_mb} MB. ${a.correct} of ${a.jobs} jobs right, $${a.cost.toFixed(6)} per job.`;
+    });
+  }
+  $("now").textContent = `${now} of ${last}`; $("gen").value = now;
+}
+$("gen").max = last;
+$("gen").addEventListener("input", e => draw(+e.target.value));
+let timer = null;
+const stop = () => { clearInterval(timer); timer = null; $("play").textContent = "Play"; };
+$("play").addEventListener("click", () => {
+  if (timer) return stop();
+  let now = 0; draw(now); $("play").textContent = "Stop";
+  timer = setInterval(() => { if (++now > last) return stop(); draw(now); }, 500);
+});
+draw(last);
+</script>
+</html>
