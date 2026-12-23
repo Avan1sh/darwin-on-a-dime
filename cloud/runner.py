@@ -11,7 +11,7 @@ from botocore.exceptions import BotoCoreError, ClientError
 
 from agents.invoices.score import score
 
-from .ledger import CannotAfford, MoneyOnHold, RunStopped
+from .ledger import USAGE, CannotAfford, MoneyOnHold, RunStopped
 from .metered import CallModel, ModelFailed, OutOfTime
 from .prices import compute_cost
 
@@ -77,7 +77,7 @@ def run_job(ledger, bedrock, solve, agent_id, genome, invoice, answer, reward, c
         "genome_id": genome["genome_id"],
         "invoice_id": invoice["invoice_id"],
         "correct": correct,
-        **job.totals(),
+        **{name: job.totals[name] for name in USAGE},
         "error": error,
     }
     return result, entry

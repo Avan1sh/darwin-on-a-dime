@@ -5,10 +5,11 @@ import time
 import unittest
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from unittest.mock import patch
 
 import boto3
 import jsonschema
-from botocore.exceptions import ClientError, ReadTimeoutError
+from botocore.exceptions import ClientError, EndpointConnectionError, ReadTimeoutError
 from moto import mock_aws
 
 from cloud import check_models, prices
@@ -33,6 +34,37 @@ class OneAtATime:
                 return getattr(self.client, name)(**request)
 
         return call
+
+
+class BadNetwork:
+    """Passes requests on, but `fault(number, name)` can break any of them.
+
+    It returns None, "refused" (throttled), "not sent" or "no answer", which means that the
+    change was made and the reply was lost. It can also raise, as if the worker died.
+    """
+
+    def __init__(self, client, fault):
+        self.client, self.fault, self.exceptions, self.count = client, fault, client.exceptions, 0
+
+    def __getattr__(self, name):
+        def call(**request):
+            self.count += 1
+            fault = self.fault(self.count, name)
+            if fault == "refused":
+                raise ClientError({"Error": {"Code": "ThrottlingException", "Message": ""}}, name)
+            if fault == "not sent":
+                raise EndpointConnectionError(endpoint_url="x")
+            try:
+                return getattr(self.client, name)(**request)
+            finally:
+                if fault == "no answer":
+                    raise ReadTimeoutError(endpoint_url="x")
+
+        return call
+
+
+class WorkerDied(BaseException):
+    pass
 
 
 class FakeBedrock:
@@ -158,31 +190,99 @@ class LedgerTests(LedgerCase):
             entry = job.pause(4, used) if close == "pause" else job.finish(4, 50, used, correct=True)
         self.assertEqual((entry["model_cost_pusd"], entry["compute_cost_pusd"]), (60, 8))
         self.assertEqual(entry["balance_after_pusd"], 500 - 68 + 50)
-        self.assertEqual(job.totals(), {"input_tokens": 18, "output_tokens": 4, "billed_ms": 200})
+        self.assertEqual(job.totals, job.totals | {"input_tokens": 18, "output_tokens": 4, "billed_ms": 200})
         self.assertEqual(self.ledger.run(), self.ledger.run() | {"unspent": 932, "held": 0})
         with self.assertRaises(AlreadyExists):
             self.ledger.open_job("a", "i1")
 
-    def test_a_conflict_with_another_job_is_tried_again(self):
+    def test_the_agent_s_totals_explain_its_balance(self):
         self.ledger.open_agent("a", 500)
         job = self.ledger.open_job("a", "i1")
-        real, failures = self.client.client.transact_write_items, [1, 1, 1]
-
-        def busy(**request):
-            if failures:
-                failures.pop()
-                raise ClientError(
-                    {
-                        "Error": {"Code": "TransactionCanceledException", "Message": ""},
-                        "CancellationReasons": [{"Code": "TransactionConflict"}, {"Code": "None"}],
-                    },
-                    "TransactWriteItems",
-                )
-            return real(**request)
-
-        self.client.transact_write_items = busy
         job.reserve(100)
-        self.assertEqual(self.ledger.agent("a")["held"], 100)
+        job.settle(100, 30)
+        job.finish(5, 40, NOTHING)
+        agent = self.ledger.agent("a")
+        self.assertEqual((agent["model_cost"], agent["compute_cost"], agent["rewards"]), (30, 5, 40))
+        self.assertEqual(agent["holds"], {})
+
+
+class BadNetworkTests(LedgerCase):
+    """One job with two model calls costs 20 + 30 + 7 and earns 90, whatever the network does."""
+
+    def play(self, run_id, fault):
+        ledger = self.new_run(run_id, 1000)
+        ledger.open_agent("a", 500)
+        ledger.client = BadNetwork(self.client, fault)
+        paid = 0
+        try:
+            job = ledger.open_job("a", "i1")
+            job.reserve(50)
+            for cost in (20, 30):
+                job.reserve(100)
+                paid += cost  # the model has run, so AWS will bill this
+                job.settle(100, cost)
+            return ledger, paid, job.finish(7, 90, NOTHING)
+        except WorkerDied:
+            return ledger, paid, None
+        finally:
+            ledger.client = self.client
+
+    def requests_in_a_job(self):
+        seen = []
+        self.play("count", lambda number, name: seen.append(name))
+        return len(seen)
+
+    def test_any_single_fault_changes_nothing_for_the_agent(self):
+        requests = self.requests_in_a_job()
+        for fault in ("refused", "not sent", "no answer"):
+            for broken in range(1, requests + 1):
+                with self.subTest(fault, broken=broken), patch("builtins.print"):
+                    run_id = f"{fault} {broken}"
+                    ledger, _, entry = self.play(run_id, lambda number, name: fault if number == broken else None)
+                    agent, run = ledger.agent("a"), ledger.run()
+                    self.assertEqual((agent["available"], agent["held"], agent["holds"]), (533, 0, {}))
+                    self.assertEqual((entry["model_cost_pusd"], entry["balance_after_pusd"]), (50, 533))
+                    self.assertEqual(ledger._read("job#a#i1")["state"], "finished")
+                    # The run may keep some money aside, but never forgets a cost.
+                    self.assertEqual(run["unspent"] + run["held"], 1000 - 57)
+                    self.assertGreaterEqual(run["held"], 0)
+                    if fault != "no answer":
+                        self.assertEqual(run["held"], 0)
+
+    def test_a_worker_that_dies_at_any_point_never_frees_money_that_was_spent(self):
+        for moment in range(1, self.requests_in_a_job() + 1):
+            for reached in (False, True):  # did the last request still arrive?
+                with self.subTest(moment=moment, reached=reached):
+
+                    def die(number, name):
+                        if number == moment + reached:
+                            raise WorkerDied
+
+                    ledger, paid, _ = self.play(f"{moment} {reached}", die)
+                    agent, run = ledger.agent("a"), ledger.run()
+                    self.assertLessEqual(run["unspent"], 1000 - paid)
+                    self.assertLessEqual(agent["available"], 500 - paid + agent["rewards"])
+                    self.assertEqual(agent["held"], sum(agent["holds"].values()))
+                    self.assertEqual(
+                        agent["available"] + agent["held"],
+                        500 - agent["model_cost"] - agent["compute_cost"] + agent["rewards"],
+                    )
+
+    def test_opening_twice_because_of_the_network_is_not_a_second_job(self):
+        self.ledger.open_agent("a", 500)
+        self.ledger.client = BadNetwork(self.client, lambda number, name: "no answer" if number == 1 else None)
+        self.ledger.open_job("a", "i1")
+        with self.assertRaises(AlreadyExists):
+            self.ledger.open_job("a", "i1")
+
+    def test_a_paused_job_is_reopened_once_when_the_answer_is_lost(self):
+        self.ledger.open_agent("a", 500)
+        self.ledger.open_job("a", "i1").pause(4, NOTHING)
+        # Request 1 is refused because the job exists, 2 reads it, and 3 reopens it.
+        self.ledger.client = BadNetwork(self.client, lambda number, name: "no answer" if number == 3 else None)
+        self.assertEqual(self.ledger.open_job("a", "i1").totals["compute_cost"], 4)
+        with self.assertRaises(AlreadyExists):
+            self.ledger.open_job("a", "i1")
 
 
 class ManyJobsAtOnceTests(LedgerCase):

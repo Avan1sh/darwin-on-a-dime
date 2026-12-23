@@ -10,12 +10,10 @@ job can still be charged and recorded.
 
 import os
 
-import boto3
-
 from agents.invoices.generate import make_invoice
 from agents.reader.solve import solve
 
-from .ledger import Ledger, MoneyOnHold, RunStopped
+from .ledger import Ledger, MoneyOnHold, RunStopped, dynamodb_client
 from .metered import bedrock_client
 from .runner import LIMIT_MS, run_job
 
@@ -27,7 +25,7 @@ def handler(event, context):
     if genome["memory_mb"] != int(context.memory_limit_in_mb):
         raise ValueError(f"This function has {context.memory_limit_in_mb} MB, but the genome has {genome['memory_mb']}")
     if not clients:
-        clients["dynamodb"] = boto3.client("dynamodb", region_name="us-east-1")
+        clients["dynamodb"] = dynamodb_client()
         clients["bedrock"] = bedrock_client(read_timeout=LIMIT_MS / 1000)
     ledger = Ledger(clients["dynamodb"], os.environ["LEDGER_TABLE"], event["run_id"])
     invoice, row = make_invoice(event["invoice_index"])
