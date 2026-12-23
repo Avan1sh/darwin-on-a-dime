@@ -1,6 +1,7 @@
 import json
 import random
 import threading
+import time
 import unittest
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -167,6 +168,40 @@ class LedgerTests(LedgerCase):
         self.assertEqual(self.ledger.agent("a")["held"], 100)
 
 
+class ManyJobsAtOnceTests(LedgerCase):
+    def test_jobs_of_one_agent_that_end_together_are_all_saved(self):
+        class OverANetwork(OneAtATime):
+            """Takes a few milliseconds, so jobs read a balance before others change it."""
+
+            def __getattr__(self, name):
+                call = super().__getattr__(name)
+
+                def slow(**request):
+                    time.sleep(0.005)
+                    return call(**request)
+
+                return slow
+
+        count = 30
+        ledger = Ledger(OverANetwork(self.client.client), "ledger", "r1")
+        ledger.open_agent("a", 500)
+        jobs = [ledger.open_job("a", str(number)) for number in range(count)]
+        for job in jobs:
+            job.reserve(10)
+        together = threading.Barrier(count)
+
+        def finish(job):
+            together.wait()
+            return job.finish(compute_cost=1, reward=5)
+
+        with ThreadPoolExecutor(count) as pool:
+            entries = list(pool.map(finish, jobs))
+        agent = ledger.agent("a")
+        self.assertEqual((agent["available"], agent["held"]), (500 + count * 4, 0))
+        # Every job saw a different balance, so none overwrote another.
+        self.assertEqual(sorted(e["balance_after_pusd"] for e in entries), [504 + 4 * n for n in range(count)])
+
+
 class CallModelTests(LedgerCase):
     def setUp(self):
         super().setUp()
@@ -201,6 +236,13 @@ class CallModelTests(LedgerCase):
         with self.assertRaises(ModelFailed):
             self.caller(refused("AccessDeniedException"))("Hi")
         self.assertEqual((self.spent(), len(self.bedrock.requests)), (0, 1))
+
+    def test_a_call_that_may_have_run_is_charged_in_full(self):
+        most = prices.model_cost("nova-micro", most_input_tokens("Hi"), 200)
+        for number, code in enumerate(("ModelTimeoutException", "InternalServerException", "SomethingNew"), 1):
+            with self.assertRaises(ModelFailed):
+                self.caller(refused(code))("Hi")
+            self.assertEqual((self.spent(), len(self.bedrock.requests)), (number * most, 1))
 
     def test_a_broken_connection_is_charged_in_full_and_not_repeated(self):
         with self.assertRaises(ModelFailed):
