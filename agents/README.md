@@ -89,7 +89,7 @@ Agents earn a reward for a right answer, pay for every job, and lose three rewar
 
 **The final decision** uses half of the budget. A candidate starts again on the 360 choosing invoices, which played no part in the search. It passes only if we can be about 95% sure that it is within 2 points of the starting agent. The cheapest one that passes wins. If none passes, the starting agent stays.
 
-**Before a paid run:** the ledger on `main` pays rewards but has no penalty for a wrong answer yet. Without one, 75% of the practice agents that got under 60% right never went bankrupt. KV has the change ready on a branch.
+**Why the penalty matters:** without one, 75% of the practice agents that got under 60% right never went bankrupt. KV's ledger takes the same penalty in live runs, and whoever starts a run sets the amount.
 
 ## The experiment
 

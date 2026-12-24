@@ -53,4 +53,5 @@ Keep each list to its last five lines. Older history is in the commits.
 
 Newest first. Add a line when you both agree something that affects the other person.
 
+- 2026-12-24: a wrong answer costs three times the reward. `penalty_pusd` is part of the ledger entry in `contracts/`.
 - 2026-12-23: Avanish owns the agents, KV owns the cloud. The two halves meet only in `contracts/`.
