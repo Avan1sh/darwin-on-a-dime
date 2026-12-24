@@ -21,7 +21,7 @@ def find_dates(text):
         if iso:
             yield iso
         elif word:
-            yield f"{year2}-{MONTHS["en"].index(word) + 1:02d}-{int(day2):02d}"
+            yield f"{year2}-{MONTHS['en'].index(word) + 1:02d}-{int(day2):02d}"
         else:
             yield f"{year}-{month}-{day}"  # assumes day first, so it misreads US dates
 
