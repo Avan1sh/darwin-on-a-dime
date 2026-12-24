@@ -49,6 +49,21 @@ def call_model(prompt: str) -> str:
 
 Money already spent in a failed job stays spent. If the balance is only short because the agent's other running jobs have money set aside, the runner tries again later and the agent is not bankrupt.
 
+### Rewards and penalties
+
+Every job changes the agent's balance by `reward - penalty - model cost - compute cost`. A right answer earns the reward. A wrong one costs the penalty, so that a cheap agent that is mostly wrong goes bankrupt.
+
+| Outcome | Reward | Penalty |
+| --- | --- | --- |
+| Right | yes | no |
+| Wrong, `no_answer`, `timeout` or `agent_error` | no | yes |
+| `model_error`, because AWS failed and not the agent | no | no |
+| `cannot_afford`, because the agent is already bankrupt | no | no |
+
+- Whoever starts a run sets both amounts. We plan a penalty of three times the reward.
+- `penalty_pusd` in the ledger entry is zero or more, and is taken off the balance. A balance can drop below zero. The agent then goes bankrupt when it next has to pay for something.
+- Neither amount is real money, so neither changes how much the run may still spend on AWS.
+
 ### Testing without AWS
 
 Avanish can pass any function that takes a string and returns a string, such as `lambda prompt: '{"currency": "USD"}'`. KV can use any `solve` with the shape above.

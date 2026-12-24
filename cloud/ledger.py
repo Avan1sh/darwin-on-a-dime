@@ -130,7 +130,8 @@ class Ledger:
     def open_agent(self, agent_id, balance_pusd):
         self._create(
             f"agent#{agent_id}",
-            available=balance_pusd, held=0, holds={}, status="alive", model_cost=0, compute_cost=0, rewards=0,
+            available=balance_pusd, held=0, holds={}, status="alive",
+            model_cost=0, compute_cost=0, rewards=0, penalties=0,
         )
 
     def open_job(self, agent_id, invoice_id):
@@ -276,15 +277,15 @@ class Job:
 
         `open_job` goes on with the job later.
         """
-        self._close(compute_cost, 0, usage)
+        self._close(compute_cost, 0, 0, usage)
         self._save(state="paused", **self.totals)
 
-    def finish(self, compute_cost, reward, usage, **result):
-        """Charge the compute, pay the reward, save the result and return the ledger entry.
+    def finish(self, compute_cost, reward, penalty, usage, **result):
+        """Charge the compute and penalty, pay the reward, save the result and return the entry.
 
         `usage` holds this try's tokens and milliseconds. `result` is saved with the entry.
         """
-        agent = self._close(compute_cost, reward, usage)
+        agent = self._close(compute_cost, reward, penalty, usage)
         entry = {
             "run_id": self.ledger.run_id,
             "agent_id": self.agent_id,
@@ -292,6 +293,7 @@ class Job:
             "model_cost_pusd": self.totals["model_cost"],
             "compute_cost_pusd": self.totals["compute_cost"],
             "reward_pusd": reward,
+            "penalty_pusd": penalty,
             "balance_after_pusd": agent["available"] + agent["held"],
             "status": agent["status"],
             "price_list_version": PRICE_LIST_VERSION,
@@ -300,12 +302,12 @@ class Job:
         self._save(state="finished", **self.totals, **saved, **result)
         return entry
 
-    def _close(self, compute_cost, reward, usage):
-        """Give back what is still set aside, charge the compute and pay the reward."""
+    def _close(self, compute_cost, reward, penalty, usage):
+        """Give back what is still set aside, then charge and pay what the job ended with."""
         self._must_be_open()
         if not self.holds:
             self._hold(0, "attribute_exists(run_id)")  # only for its label, see rule 3
-        agent = self._close_holds(list(self.holds), compute_cost=compute_cost, reward=reward)
+        agent = self._close_holds(list(self.holds), compute_cost=compute_cost, reward=reward, penalty=penalty)
         self.closed = True
         self.totals["compute_cost"] += compute_cost
         for name in USAGE:
@@ -375,7 +377,7 @@ class Job:
             return True, agent
         return False, agent
 
-    def _close_holds(self, labels, model_cost=0, compute_cost=0, reward=0):
+    def _close_holds(self, labels, model_cost=0, compute_cost=0, reward=0, penalty=0):
         """Give back these holds and charge the real cost, first to the agent and then to the run."""
         held = sum(self.holds[label] for label in labels)
         names = {f"label{number}": label for number, label in enumerate(labels)}
@@ -385,14 +387,16 @@ class Job:
         _, agent = self.ledger._change(
             self._agent,
             "SET available = available + :back, held = held - :held, model_cost = model_cost + :model_cost, "
-            "compute_cost = compute_cost + :compute_cost, rewards = rewards + :reward "
+            "compute_cost = compute_cost + :compute_cost, rewards = rewards + :reward, "
+            "penalties = penalties + :penalty "
             "REMOVE " + ", ".join(f"holds.#{name}" for name in names),
             " AND ".join(f"attribute_exists(holds.#{name})" for name in names),
             names=names,
-            back=held - cost + reward, held=held, model_cost=model_cost, compute_cost=compute_cost, reward=reward,
+            back=held - cost + reward - penalty, held=held,
+            model_cost=model_cost, compute_cost=compute_cost, reward=reward, penalty=penalty,
         )
         for label in labels:
             del self.holds[label]
-        # Rewards are not real money, so they do not extend the run's limit.
+        # Rewards and penalties are not real money, so they do not change the run's limit.
         self.ledger._refund_run(held, cost)
         return agent

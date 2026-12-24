@@ -116,7 +116,7 @@ class LedgerTests(LedgerCase):
         job.reserve(100)  # model call
         self.assertEqual(self.ledger.agent("a"), self.ledger.agent("a") | {"available": 350, "held": 150})
         job.settle(100, 30)
-        entry = job.finish(20, 70, NOTHING)
+        entry = job.finish(20, 70, 0, NOTHING)
         jsonschema.validate(entry, SCHEMA)
         self.assertEqual((entry["model_cost_pusd"], entry["balance_after_pusd"]), (30, 520))
         self.assertEqual(self.ledger.agent("a"), self.ledger.agent("a") | {"available": 520, "held": 0})
@@ -130,7 +130,7 @@ class LedgerTests(LedgerCase):
             job.reserve(101)
         with self.assertRaises(CannotAfford):
             job.reserve(1)
-        self.assertEqual(job.finish(0, 0, NOTHING)["status"], "bankrupt")
+        self.assertEqual(job.finish(0, 0, 0, NOTHING)["status"], "bankrupt")
         self.assertEqual(self.ledger.run()["unspent"], 1000)
 
     def test_money_held_by_another_job_does_not_bankrupt(self):
@@ -173,8 +173,8 @@ class LedgerTests(LedgerCase):
         job.settle(100, 10)
         with self.assertRaises(ValueError):
             job.settle(100, 10)
-        job.finish(5, 20, NOTHING)
-        for again in (lambda: job.finish(5, 20, NOTHING), lambda: job.reserve(1)):
+        job.finish(5, 20, 0, NOTHING)
+        for again in (lambda: job.finish(5, 20, 0, NOTHING), lambda: job.reserve(1)):
             with self.assertRaises(ValueError):
                 again()
         self.assertEqual(self.ledger.agent("a")["available"], 505)
@@ -187,7 +187,7 @@ class LedgerTests(LedgerCase):
             job.reserve(100)
             job.settle(100, 30)
             job.reserve(10)
-            entry = job.pause(4, used) if close == "pause" else job.finish(4, 50, used, correct=True)
+            entry = job.pause(4, used) if close == "pause" else job.finish(4, 50, 0, used, correct=True)
         self.assertEqual((entry["model_cost_pusd"], entry["compute_cost_pusd"]), (60, 8))
         self.assertEqual(entry["balance_after_pusd"], 500 - 68 + 50)
         self.assertEqual(job.totals, job.totals | {"input_tokens": 18, "output_tokens": 4, "billed_ms": 200})
@@ -195,19 +195,32 @@ class LedgerTests(LedgerCase):
         with self.assertRaises(AlreadyExists):
             self.ledger.open_job("a", "i1")
 
+    def test_a_penalty_can_bankrupt_an_agent_but_spends_no_real_money(self):
+        self.ledger.open_agent("a", 100)
+        first, second = self.ledger.open_job("a", "i1"), self.ledger.open_job("a", "i2")
+        entry = first.finish(10, 0, 300, NOTHING)
+        jsonschema.validate(entry, SCHEMA)
+        self.assertEqual((entry["penalty_pusd"], entry["balance_after_pusd"], entry["status"]), (300, -210, "alive"))
+        self.assertEqual(self.ledger.run()["unspent"], 990)
+        with self.assertRaises(CannotAfford):
+            second.reserve(1)
+        self.assertEqual(self.ledger.agent("a")["status"], "bankrupt")
+
     def test_the_agent_s_totals_explain_its_balance(self):
         self.ledger.open_agent("a", 500)
         job = self.ledger.open_job("a", "i1")
         job.reserve(100)
         job.settle(100, 30)
-        job.finish(5, 40, NOTHING)
+        job.finish(5, 40, 0, NOTHING)
+        self.ledger.open_job("a", "i2").finish(6, 0, 120, NOTHING)
         agent = self.ledger.agent("a")
-        self.assertEqual((agent["model_cost"], agent["compute_cost"], agent["rewards"]), (30, 5, 40))
+        totals = {"model_cost": 30, "compute_cost": 11, "rewards": 40, "penalties": 120}
+        self.assertEqual(agent, agent | totals | {"available": 500 - 30 - 11 + 40 - 120, "held": 0})
         self.assertEqual(agent["holds"], {})
 
 
 class BadNetworkTests(LedgerCase):
-    """One job with two model calls costs 20 + 30 + 7 and earns 90, whatever the network does."""
+    """One job with two model calls costs 20 + 30 + 7, earns 90 and loses 10, whatever the network does."""
 
     def play(self, run_id, fault):
         ledger = self.new_run(run_id, 1000)
@@ -221,7 +234,7 @@ class BadNetworkTests(LedgerCase):
                 job.reserve(100)
                 paid += cost  # the model has run, so AWS will bill this
                 job.settle(100, cost)
-            return ledger, paid, job.finish(7, 90, NOTHING)
+            return ledger, paid, job.finish(7, 90, 10, NOTHING)
         except WorkerDied:
             return ledger, paid, None
         finally:
@@ -240,8 +253,8 @@ class BadNetworkTests(LedgerCase):
                     run_id = f"{fault} {broken}"
                     ledger, _, entry = self.play(run_id, lambda number, name: fault if number == broken else None)
                     agent, run = ledger.agent("a"), ledger.run()
-                    self.assertEqual((agent["available"], agent["held"], agent["holds"]), (533, 0, {}))
-                    self.assertEqual((entry["model_cost_pusd"], entry["balance_after_pusd"]), (50, 533))
+                    self.assertEqual((agent["available"], agent["held"], agent["holds"]), (523, 0, {}))
+                    self.assertEqual((entry["model_cost_pusd"], entry["balance_after_pusd"]), (50, 523))
                     self.assertEqual(ledger._read("job#a#i1")["state"], "finished")
                     # The run may keep some money aside, but never forgets a cost.
                     self.assertEqual(run["unspent"] + run["held"], 1000 - 57)
@@ -261,11 +274,11 @@ class BadNetworkTests(LedgerCase):
                     ledger, paid, _ = self.play(f"{moment} {reached}", die)
                     agent, run = ledger.agent("a"), ledger.run()
                     self.assertLessEqual(run["unspent"], 1000 - paid)
-                    self.assertLessEqual(agent["available"], 500 - paid + agent["rewards"])
+                    self.assertLessEqual(agent["available"], 500 - paid + agent["rewards"] - agent["penalties"])
                     self.assertEqual(agent["held"], sum(agent["holds"].values()))
                     self.assertEqual(
                         agent["available"] + agent["held"],
-                        500 - agent["model_cost"] - agent["compute_cost"] + agent["rewards"],
+                        500 - agent["model_cost"] - agent["compute_cost"] + agent["rewards"] - agent["penalties"],
                     )
 
     def test_opening_twice_because_of_the_network_is_not_a_second_job(self):
@@ -309,7 +322,7 @@ class ManyJobsAtOnceTests(LedgerCase):
 
         def finish(job):
             together.wait()
-            return job.finish(1, 5, NOTHING)
+            return job.finish(1, 5, 0, NOTHING)
 
         with ThreadPoolExecutor(count) as pool:
             entries = list(pool.map(finish, jobs))
@@ -396,9 +409,9 @@ class CallModelTests(LedgerCase):
                 job.reserve(compute)
                 CallModel(Bedrock(), job, genome, sleep=lambda seconds: None)("x" * 1500)
             except (RunStopped, MoneyOnHold) as stopped:
-                job.finish(0, 0, NOTHING)
+                job.finish(0, 0, 0, NOTHING)
                 return type(stopped)
-            entries.append(job.finish(prices.compute_cost(512, 2000), 0, NOTHING))
+            entries.append(job.finish(prices.compute_cost(512, 2000), 0, 0, NOTHING))
 
         with ThreadPoolExecutor(8) as pool:
             list(pool.map(work, range(120)))

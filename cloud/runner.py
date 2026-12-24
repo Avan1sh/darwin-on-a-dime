@@ -17,8 +17,13 @@ from .prices import compute_cost
 
 LIMIT_MS = 6000  # a slower job counts as wrong
 
+# AWS failed, or the agent is already bankrupt. Anything else that is not right is penalised.
+NO_PENALTY = {"model_error", "cannot_afford"}
 
-def run_job(ledger, bedrock, solve, agent_id, genome, invoice, answer, reward, clock=time.monotonic, sleep=time.sleep):
+
+def run_job(
+    ledger, bedrock, solve, agent_id, genome, invoice, answer, reward, penalty, clock=time.monotonic, sleep=time.sleep
+):
     """Return (job result, ledger entry).
 
     Raises MoneyOnHold if the job should be tried again later, and RunStopped if the run
@@ -68,8 +73,10 @@ def run_job(ledger, bedrock, solve, agent_id, genome, invoice, answer, reward, c
         correct, error = False, "timeout"
 
     cost, usage = used()
+    reward = reward if correct else 0
+    penalty = 0 if correct or error in NO_PENALTY else penalty
     entry = job.finish(
-        cost, reward if correct else 0, usage, genome_id=genome["genome_id"], correct=correct, error=error
+        cost, reward, penalty, usage, genome_id=genome["genome_id"], correct=correct, error=error
     )
     result = {
         "run_id": ledger.run_id,

@@ -29,11 +29,11 @@ Keep each list to its last five lines. Older history is in the commits.
 ## KV: cloud
 
 **Last done**
+- 2026-12-24: penalty for wrong answers in the ledger, runner and `contracts/`, tested on a simulated AWS only. `run_job` and the Lambda event now take a penalty too
 - 2026-12-23: runner that joins `solve()`, `call_model`, the scorer and the ledger (`cloud/runner.py`), tested on a simulated AWS only
 - 2026-12-23: ledger now uses single-row updates instead of transactions, so 480 parallel jobs no longer cancel each other (simulated AWS only)
 - 2026-12-23: fixed the four review points on the ledger: lost jobs, failed calls that may be billed, DynamoDB cost, cloud tests on GitHub
 - 2026-12-23: ledger and `call_model`, tested on a simulated AWS only (`cloud/ledger.py`, `cloud/metered.py`)
-- 2026-12-23: AWS account created with a $5 monthly budget; wrote `cloud/check_models.py` to test the five models (not run on the account yet)
 
 **Doing next**
 - Run `cloud/check_models.py` to confirm that the five models respond
@@ -44,7 +44,9 @@ Keep each list to its last five lines. Older history is in the commits.
 - AWS has not verified the new account yet, so CloudShell and the model check have to wait
 
 **Needs from Avanish**
-- Another look at the ledger pull request. Your four points are fixed, `cloud/ledger.py` is rewritten for full load, and `contracts/README.md` now says temperature 0
+- Approval of the penalty rules in `contracts/README.md`. A failure of AWS itself (`model_error`) costs no penalty
+- `agents/evolution/record.py` replays a recorded `model_error` as a wrong answer, which costs the penalty. Such a job should be recorded again instead
+- The bench bankrupts an agent on the real cost of a job, but the ledger on the most it could cost. Live agents can go bankrupt sooner than replayed ones. Which one do we want?
 
 ## Decisions
 

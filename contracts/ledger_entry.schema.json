@@ -10,6 +10,7 @@
     "model_cost_pusd",
     "compute_cost_pusd",
     "reward_pusd",
+    "penalty_pusd",
     "balance_after_pusd",
     "status",
     "price_list_version"
@@ -36,6 +37,10 @@
       "minimum": 0
     },
     "reward_pusd": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "penalty_pusd": {
       "type": "integer",
       "minimum": 0
     },

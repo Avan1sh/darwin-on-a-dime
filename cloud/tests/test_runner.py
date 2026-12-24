@@ -8,6 +8,7 @@ from unittest.mock import patch
 import jsonschema
 from botocore.exceptions import ClientError, ReadTimeoutError
 
+from agents.evolution.bench import Bench
 from agents.invoices.generate import make_invoice
 from cloud import handler, prices
 from cloud.ledger import AlreadyExists, MoneyOnHold, RunStopped
@@ -22,6 +23,7 @@ GENOME = {
 INVOICE, ROW = make_invoice(0)
 GOOD = json.dumps(ROW["answer"])
 REWARD = 10**9
+PENALTY = 3 * REWARD
 
 
 def ask_once(genome, invoice, call_model):
@@ -53,7 +55,7 @@ class RunnerTests(LedgerCase):
         self.ledger = self.new_run("r9", DOLLAR)
         self.ledger.open_agent("a", DOLLAR // 100)
 
-    def run_job(self, *script, solve=ask_once, agent="a"):
+    def run_job(self, *script, solve=ask_once, agent="a", invoice=INVOICE):
         self.bedrock = FakeBedrock(*script)
         converse = self.bedrock.converse
 
@@ -63,7 +65,8 @@ class RunnerTests(LedgerCase):
 
         self.bedrock.converse = slow
         result, entry = run_job(
-            self.ledger, self.bedrock, solve, agent, GENOME, INVOICE, ROW["answer"], REWARD, self.clock, self.clock.sleep
+            self.ledger, self.bedrock, solve, agent, GENOME, invoice, ROW["answer"], REWARD, PENALTY,
+            self.clock, self.clock.sleep,
         )
         jsonschema.validate(result, RESULT_SCHEMA)
         jsonschema.validate(entry, SCHEMA)
@@ -76,28 +79,42 @@ class RunnerTests(LedgerCase):
         self.assertEqual((result["input_tokens"], result["output_tokens"], result["billed_ms"]), (1200, 150, 500))
         cost = prices.model_cost("nova-micro", 1200, 150) + prices.compute_cost(512, 500)
         self.assertEqual(entry["model_cost_pusd"] + entry["compute_cost_pusd"], cost)
+        self.assertEqual((entry["reward_pusd"], entry["penalty_pusd"]), (REWARD, 0))
         self.assertEqual(entry["balance_after_pusd"], DOLLAR // 100 - cost + REWARD)
         saved = self.ledger._read(f"job#a#{INVOICE['invoice_id']}")
         self.assertEqual(saved, saved | result | entry)
 
-    def test_each_failure_gets_its_agreed_name_and_no_reward(self):
+    def test_each_failure_gets_its_agreed_name_and_penalty(self):
         wrong = json.dumps(ROW["answer"] | {"total": "0.01"})
         cases = {
-            "wrong": ((wrong, 9, 9), None),
-            "empty": (("{}", 9, 9), "no_answer"),
-            "crash": (("not JSON", 9, 9), "agent_error"),
-            "refused": (refused("AccessDeniedException"), "model_error"),
+            "wrong": ((wrong, 9, 9), None, PENALTY),
+            "empty": (("{}", 9, 9), "no_answer", PENALTY),
+            "crash": (("not JSON", 9, 9), "agent_error", PENALTY),
+            "refused": (refused("AccessDeniedException"), "model_error", 0),
         }
-        for agent, (step, error) in cases.items():
+        for agent, (step, error, penalty) in cases.items():
             with self.subTest(agent), patch("builtins.print"):
                 self.ledger.open_agent(agent, DOLLAR // 100)
                 result, entry = self.run_job(step, agent=agent)
-                self.assertEqual((result["correct"], result["error"], entry["reward_pusd"]), (False, error, 0))
+                self.assertEqual((result["correct"], result["error"]), (False, error))
+                self.assertEqual((entry["reward_pusd"], entry["penalty_pusd"]), (0, penalty))
+
+    def test_balances_match_the_bench_that_evolution_is_tested_on(self):
+        answers = [GOOD, "{}", GOOD, GOOD, "{}"]
+        cost = prices.model_cost("nova-micro", 900, 80) + prices.compute_cost(512, 500)
+        run = Bench(lambda genome, number: (answers[number] == GOOD, cost)).open_run(DOLLAR, REWARD, PENALTY)
+        agent = SimpleNamespace(agent_id="b", genome=None)
+        self.ledger.open_agent("b", DOLLAR // 100)
+        run.open_agent(agent, DOLLAR // 100)
+        for expected, text in zip(run.work([(agent, range(5))])[0], answers):
+            invoice = INVOICE | {"invoice_id": f"copy {expected.balance}"}
+            _, entry = self.run_job((text, 900, 80), agent="b", invoice=invoice)
+            self.assertEqual(entry["balance_after_pusd"], expected.balance)
 
     def test_a_poor_agent_goes_bankrupt(self):
         self.ledger.open_agent("poor", prices.compute_cost(512, 6000))
         result, entry = self.run_job(agent="poor")
-        self.assertEqual((result["error"], entry["status"]), ("cannot_afford", "bankrupt"))
+        self.assertEqual((result["error"], entry["status"], entry["penalty_pusd"]), ("cannot_afford", "bankrupt", 0))
 
     def test_a_slow_job_is_wrong_and_makes_no_more_calls(self):
         self.clock.step = 6.1
@@ -108,7 +125,7 @@ class RunnerTests(LedgerCase):
         self.clock.step = 3.1
         result, entry = self.run_job((GOOD, 9, 9), (GOOD, 9, 9), solve=ask_twice)
         self.assertEqual((result["correct"], result["error"], result["billed_ms"]), (False, "timeout", 6200))
-        self.assertEqual(entry["reward_pusd"], 0)
+        self.assertEqual((entry["reward_pusd"], entry["penalty_pusd"]), (0, PENALTY))
 
     def test_a_call_that_hangs_past_the_limit_is_a_timeout(self):
         self.clock.step = 6.1
@@ -132,7 +149,7 @@ class RunnerTests(LedgerCase):
         with self.assertRaises(MoneyOnHold):
             self.run_job((GOOD, 100, 10), solve=solve_while_other_holds)
         self.assertEqual(self.ledger.agent("a")["status"], "alive")
-        other.finish(0, 0, {"input_tokens": 0, "output_tokens": 0, "billed_ms": 0})
+        other.finish(0, 0, 0, {"input_tokens": 0, "output_tokens": 0, "billed_ms": 0})
         result, entry = self.run_job((GOOD, 100, 10))
         self.assertEqual((result["correct"], result["input_tokens"]), (True, 200))
         self.assertEqual(entry["model_cost_pusd"], prices.model_cost("nova-micro", 200, 20))
@@ -154,7 +171,7 @@ class RunnerTests(LedgerCase):
             self.run_job(solve=broken)
 
     def test_the_lambda_function_runs_the_real_agent(self):
-        event = {"run_id": "r9", "agent_id": "a", "invoice_index": 0, "reward_pusd": REWARD}
+        event = {"run_id": "r9", "agent_id": "a", "invoice_index": 0, "reward_pusd": REWARD, "penalty_pusd": PENALTY}
         context = SimpleNamespace(memory_limit_in_mb="512")
         clients = {"dynamodb": self.client, "bedrock": FakeBedrock((GOOD, 9, 9), (GOOD, 9, 9))}
         with patch.dict(os.environ, LEDGER_TABLE="ledger"), patch.object(handler, "clients", clients):
