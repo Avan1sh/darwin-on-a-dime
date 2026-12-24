@@ -1,0 +1,121 @@
+<!DOCTYPE html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Evolution against random search</title>
+<style>
+  :root { color-scheme: light dark; --page: #f9f9f9; --surface: #fff; --ink: #191919; --soft: #666; --grid: #e4e4e4;
+          --evolution: #257de0; --early: #f47230; --random: #00b894; --tie: #d9d9d9; --lose: #8f8f8f; }
+  @media (prefers-color-scheme: dark) { :root { --page: #0b0b0b; --surface: #191919; --ink: #efefef; --soft: #9c9c9c;
+          --grid: #333; --evolution: #338ced; --early: #e76624; --random: #00a888; --tie: #3d3d3d; --lose: #7a7a7a; } }
+  * { box-sizing: border-box; }
+  body { margin: 0 auto; padding: 32px 20px 64px; max-width: 860px; background: var(--page); color: var(--ink);
+         font: 16px/1.55 system-ui, sans-serif; }
+  h1 { font-size: 28px; line-height: 1.2; margin: 0 0 12px; }
+  h2 { font-size: 19px; margin: 40px 0 4px; }
+  p { margin: 0 0 14px; max-width: 68ch; }
+  .sub, .key { color: var(--soft); font-size: 14px; }
+  .note { border: 1px solid var(--soft); border-radius: 6px; padding: 10px 14px; }
+  .key span { margin-right: 18px; white-space: nowrap; }
+  .key i { display: inline-block; width: 12px; height: 12px; border-radius: 3px; margin-right: 6px; vertical-align: -1px; }
+  figure { margin: 8px 0 14px; padding: 16px; background: var(--surface); border-radius: 8px; overflow-x: auto; }
+  svg { display: block; width: 100%; min-width: 520px; height: auto; font-size: 13px; }
+  .scroll { overflow-x: auto; }
+  table { border-collapse: collapse; width: 100%; font-size: 14px; font-variant-numeric: tabular-nums; }
+  th, td { text-align: left; padding: 6px 14px 6px 0; border-bottom: 1px solid var(--grid); white-space: nowrap; }
+  th { color: var(--soft); font-weight: 500; }
+  #tip { position: fixed; pointer-events: none; background: var(--ink); color: var(--page); padding: 6px 10px;
+         border-radius: 6px; font-size: 13px; line-height: 1.4; white-space: pre-line; }
+</style>
+<h1>Does evolution find a cheap agent with less money?</h1>
+__NOTE__
+<p>__VERDICT__</p>
+
+<h2>What the final agent costs</h2>
+<p class="sub">Average cost per invoice as a share of the starting agent, after __RACES__ races per budget. Lower is better. A pick that fails on new invoices counts as 100%. Whiskers show the 95% range.</p>
+<p class="key" id="key"></p>
+<figure><svg id="costs" viewBox="0 0 800 340" role="img" aria-label="Final cost by budget and method. The table below has the same numbers."></svg></figure>
+<div class="scroll">__COSTS__</div>
+<p class="sub" style="margin-top:10px">The last column is the share of races in which the method picked the same new agent. If it is high, one lucky or unlucky agent can decide the whole comparison.</p>
+
+<h2>How often evolution wins</h2>
+<p class="sub">Each bar is all races at one budget. Costs within 1% of each other are a tie.</p>
+<p class="key"><span><i style="background:var(--evolution)"></i>Evolution won</span><span><i style="background:var(--tie)"></i>Tied</span><span><i style="background:var(--lose)"></i>Evolution lost</span></p>
+<figure><svg id="duels" role="img" aria-label="Races won, tied and lost. The table below has the same numbers."></svg></figure>
+<div class="scroll">__DUELS__</div>
+<div id="tip" hidden></div>
+<script>
+const data = __DATA__;
+const colour = {"evolution": "var(--evolution)", "early stop": "var(--early)", "random": "var(--random)"};
+const percent = share => Math.round(share * 100) + "%", dollars = budget => "$" + budget.toFixed(2);
+const tip = document.getElementById("tip");
+function add(svg, name, attrs, text) {
+  const e = document.createElementNS("http://www.w3.org/2000/svg", name);
+  for (const k in attrs) e.setAttribute(k, attrs[k]);
+  if (text) e.textContent = text;
+  return svg.appendChild(e);
+}
+function hover(e, text) {
+  e.addEventListener("pointermove", event => {
+    tip.textContent = text; tip.hidden = false;
+    tip.style.left = Math.min(event.clientX + 14, innerWidth - tip.offsetWidth - 8) + "px";
+    tip.style.top = event.clientY + 14 + "px";
+  });
+  e.addEventListener("pointerleave", () => { tip.hidden = true; });
+}
+const methods = Object.keys(data.names);
+for (const method of methods) {
+  const item = document.getElementById("key").appendChild(document.createElement("span"));
+  item.appendChild(document.createElement("i")).style.background = colour[method];
+  item.append(data.names[method]);
+}
+
+const costs = document.getElementById("costs");
+const budgets = [...new Set(data.costs.map(c => c.budget))];
+const upper = 16, lower = 300, left = 48, right = 790;
+const highest = Math.min(1, Math.ceil(Math.max(...data.costs.map(c => c.high)) * 5) / 5);
+const y = share => lower - share / highest * (lower - upper);
+const x = (budget, method) => left + (budgets.indexOf(budget) + 0.5) * (right - left) / budgets.length + (methods.indexOf(method) - 1) * 26;
+for (let share = 0; share <= highest + 0.001; share += 0.2) {
+  add(costs, "line", {x1: left, x2: right, y1: y(share), y2: y(share), stroke: "var(--grid)"});
+  add(costs, "text", {x: left - 8, y: y(share) + 4, "text-anchor": "end", fill: "var(--soft)"}, percent(share));
+}
+for (const budget of budgets)
+  add(costs, "text", {x: x(budget, methods[1]), y: lower + 24, "text-anchor": "middle", fill: "var(--soft)"}, dollars(budget) + " per race");
+for (const method of methods) {
+  const line = data.costs.filter(c => c.method === method);
+  add(costs, "polyline", {points: line.map(c => x(c.budget, method) + "," + y(c.share)).join(" "), fill: "none",
+                          stroke: colour[method], "stroke-width": 2, "stroke-linejoin": "round", "stroke-opacity": .45});
+  for (const c of line) {
+    const at = x(c.budget, method);
+    add(costs, "line", {x1: at, x2: at, y1: y(c.low), y2: y(c.high), stroke: colour[method], "stroke-width": 2});
+    add(costs, "circle", {cx: at, cy: y(c.share), r: 6, fill: colour[method], stroke: "var(--surface)", "stroke-width": 2});
+    const target = add(costs, "rect", {x: at - 13, width: 26, y: upper, height: lower - upper, fill: "transparent"});
+    hover(target, `${data.names[method]}, ${dollars(c.budget)}\nFinal cost ${percent(c.share)} (${percent(c.low)} to ${percent(c.high)})\n${percent(c.failed)} of picks failed, ${percent(c.nothing)} found nothing`);
+  }
+}
+
+const duels = document.getElementById("duels"), row = 34, start = 190, width = 600;
+const rivals = [...new Set(data.duels.map(d => d.rival))];
+let down = 0;
+for (const rival of rivals) {
+  add(duels, "text", {x: 0, y: down + 18, fill: "var(--ink)", "font-weight": 600}, "Against " + data.names[rival].toLowerCase());
+  down += 30;
+  for (const d of data.duels.filter(d => d.rival === rival)) {
+    add(duels, "text", {x: start - 14, y: down + 17, "text-anchor": "end", fill: "var(--soft)"}, dollars(d.budget) + " per race");
+    let along = start;
+    for (const [part, fill, ink] of [["win", "var(--evolution)", "#fff"], ["tie", "var(--tie)", "var(--ink)"], ["lose", "var(--lose)", "#fff"]]) {
+      const size = d[part] / data.races * width;
+      if (!size) continue;
+      const bar = add(duels, "rect", {x: along, y: down, width: Math.max(1, size - 2), height: 24, fill});
+      hover(bar, `${dollars(d.budget)} against ${data.names[rival].toLowerCase()}\n${d.win} won, ${d.tie} tied, ${d.lose} lost`);
+      if (size > 40) add(duels, "text", {x: along + 9, y: down + 17, fill: ink, "pointer-events": "none"}, d[part]);
+      along += size;
+    }
+    down += row;
+  }
+  down += 14;
+}
+duels.setAttribute("viewBox", `0 0 800 ${down - 14}`);
+</script>
+</html>

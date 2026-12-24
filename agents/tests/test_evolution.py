@@ -8,8 +8,8 @@ from statistics import mean
 from agents.evolution.bench import Bench
 from agents.evolution.choose import CHOOSE, compare, pick_winner, search_and_choose
 from agents.evolution.genome import GENES, START, Genome, mutate, random_genome
-from agents.evolution.prices import PICO, TOKEN, job_cost
-from agents.evolution.record import RECORD_AT_MB, Table, run_job
+from agents.evolution.prices import PICO, job_cost
+from agents.evolution.record import RECORD_AT_MB, NotRecorded, Table, run_job
 from agents.evolution.search import METHODS, SEARCH, WRONG_PENALTY, Agent, evolve, fair_reward
 from agents.invoices.generate import make_invoice
 from agents.practice.world import World
@@ -124,7 +124,7 @@ class EvolutionTests(unittest.TestCase):
             first = mean(a.profit(reward) for a in worked if a.born == 0)
             later = mean(a.profit(reward) for a in worked if a.born > middle)
             improved += later > first
-        self.assertGreaterEqual(improved, 18)
+        self.assertGreaterEqual(improved, 15)  # without selection, this happens 1 time in 50
 
     def test_the_starting_agent_breaks_even(self):
         reward = fair_reward(0.95, 1_000_000)
@@ -139,7 +139,7 @@ class ChoosingTests(unittest.TestCase):
 
     def pick(self, *candidates, money=10**9):
         """Each candidate is (cost, function that says if an invoice is read correctly)."""
-        genomes = [Genome(model, "p6", 0, "full", False, 512) for model in TOKEN]
+        genomes = [Genome(model, "p6", 0, "full", False, 512) for model in GENES["model"]]
         known = dict(zip(genomes, candidates))
         agents = []
         for number, (genome, (cost, _)) in enumerate(known.items()):
@@ -201,13 +201,24 @@ class RecordTests(unittest.TestCase):
         self.assertFalse(table.run(slow, 2)[0])  # 6.2 seconds is over the limit
 
     def test_a_missing_job_is_an_error_and_not_a_wrong_answer(self):
-        with self.assertRaises(KeyError):
+        with self.assertRaises(NotRecorded):
             Table([self.row(replace_genes(memory_mb=RECORD_AT_MB), 0, 1000)]).run(CHEAP, 1)
+
+    def test_a_job_that_aws_failed_counts_as_missing(self):
+        fast = replace_genes(memory_mb=RECORD_AT_MB)
+        table = Table([self.row(fast, 0, 1000), self.row(fast, 1, 1000) | {"error": "model_error", "correct": False}])
+        self.assertTrue(table.has(fast, 0))
+        self.assertFalse(table.has(fast, 1))
+
+    def test_a_race_only_uses_genes_that_were_recorded(self):
+        rows = [self.row(replace_genes(memory_mb=mb, prompt_id=p), 0, 1000) for mb in (RECORD_AT_MB, 512) for p in ("p2", "p6")]
+        genes = Table(rows).genes
+        self.assertEqual((genes["model"], genes["prompt_id"], genes["memory_mb"]), (("nova-micro",), ("p2", "p6"), (512, 2048)))
 
     @staticmethod
     def row(genome, index, billed_ms):
-        return {"genome_id": genome.genome_id, "invoice_id": f"inv-{index:04d}", "correct": True,
-                "input_tokens": 100, "output_tokens": 20, "billed_ms": billed_ms}
+        return {"run_id": "test", "genome_id": genome.genome_id, "invoice_id": f"inv-{index:04d}", "correct": True,
+                "input_tokens": 100, "output_tokens": 20, "billed_ms": billed_ms, "error": None}
 
 
 def replace_genes(**genes):

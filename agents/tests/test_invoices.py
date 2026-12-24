@@ -1,19 +1,22 @@
 import hashlib
 import json
+import re
 import tempfile
 import unittest
 from collections import Counter
-from datetime import date
+from datetime import date, timedelta
 from pathlib import Path
 
 from agents.invoices.baseline import solve
-from agents.invoices.generate import (COUNT, COUNTRIES, KINDS, SPLITS, make_invoice, print_date,
-                                      print_money, write_files)
+from agents.invoices.generate import COUNTRIES, KINDS, SPLITS, describe, make_invoice, print_money, write_files
 from agents.invoices.score import FIELDS, score
 
-ALL = [make_invoice(i) for i in range(COUNT)]
+NUMBERS = sorted(i for split in SPLITS.values() for i in split)
+ALL = [make_invoice(i) for i in NUMBERS]
+FACTS = [describe(i)[0] for i in NUMBERS]
+COUNT = len(NUMBERS)
 # If this changes, every earlier result was measured on different invoices.
-FINGERPRINT = "bae0ceddcdf8a01cac60963a214f0aa2b16c4cc52d5bff91fe7ba64ce0bccab3"
+FINGERPRINT = "6da1322ce80f372838ba2169a99ccb49c7a4bd49e6ccfe060b298005a9d044f9"
 
 
 class InvoiceTests(unittest.TestCase):
@@ -23,12 +26,12 @@ class InvoiceTests(unittest.TestCase):
             data = b"".join((Path(folder) / f"{n}.jsonl").read_bytes() for n in ("invoices", "answers"))
         self.assertEqual(hashlib.sha256(data).hexdigest(), FINGERPRINT)
 
-    def test_splits_cover_every_invoice_once(self):
-        self.assertEqual(sorted(i for split in SPLITS.values() for i in split), list(range(COUNT)))
+    def test_no_invoice_is_in_two_splits(self):
+        self.assertEqual(len(set(NUMBERS)), COUNT)
 
     def test_every_split_has_an_equal_mix_of_countries(self):
         for split in SPLITS.values():
-            seen = Counter(c for i in split for c in COUNTRIES if c in ALL[i][0]["text"])
+            seen = Counter(describe(i)[0]["country"] for i in split)
             self.assertEqual(set(seen.values()), {len(split) // len(COUNTRIES)})
             self.assertEqual(len(split) % len(KINDS), 0)
 
@@ -39,30 +42,47 @@ class InvoiceTests(unittest.TestCase):
         self.assertTrue(all(set(invoice) == {"invoice_id", "text"} for invoice, _ in ALL))
 
     def test_every_answer_can_be_found_on_the_page(self):
-        for invoice, row in ALL:
+        for (invoice, row), facts in zip(ALL, FACTS):
             text, answer = invoice["text"], row["answer"]
-            country = next(c for c in COUNTRIES if c in text)
-            cents = int(answer["total"].replace(".", ""))
-            self.assertIn(COUNTRIES[country][1] + print_money(cents, country), text)
-            self.assertIn(answer["vendor"], text)
-            self.assertEqual(COUNTRIES[country][0], answer["currency"])
-            if answer["invoice_number"]:
-                self.assertIn(answer["invoice_number"], text)
+            for fact in ("vendor", "number", "place", "issued", "due", "total", "currency_note"):
+                if facts[fact]:
+                    self.assertIn(facts[fact], text)
+            self.assertEqual((facts["vendor"], facts["number"]), (answer["vendor"], answer["invoice_number"]))
+            usual = COUNTRIES[facts["country"]][0]
+            self.assertEqual(answer["currency"], "USD" if facts["currency_note"] else usual)
+            self.assertEqual(re.sub(r"\D", "", facts["total"]), answer["total"].replace(".", ""))
             issued = date.fromisoformat(answer["issue_date"])
-            self.assertTrue(any(print_date(issued, country, s) in text for s in ("words", "digits")))
-            if answer["due_date"]:
-                due = date.fromisoformat(answer["due_date"])
-                self.assertTrue(f"net {(due - issued).days} days" in text
-                                or any(print_date(due, country, s) in text for s in ("words", "digits")))
+            if facts["net_days"]:
+                self.assertEqual(answer["due_date"], (issued + timedelta(days=facts["net_days"])).isoformat())
+                self.assertIn(str(facts["net_days"]), facts["due"])
             else:
-                self.assertNotIn("Payment due", text)
-                self.assertNotIn("Terms", text)
+                self.assertEqual(answer["due_date"] is None, facts["due"] is None)
+
+    def test_the_sums_add_up(self):
+        for facts, (_, row) in zip(FACTS, ALL):
+            def cents(text):
+                return int(re.sub(r"\D", "", text))
+
+            discount = cents(facts["discount"][1]) if facts["discount"] else 0
+            self.assertEqual(sum(quantity * price for _, quantity, price in facts["lines"]), cents(facts["subtotal"]))
+            self.assertEqual(cents(facts["subtotal"]) - discount, cents(facts["net"]))
+            self.assertEqual(cents(facts["net"]) + cents(facts["tax_amount"]), cents(row["answer"]["total"].replace(".", "")))
+
+    def test_every_difficulty_is_common_but_not_the_rule(self):
+        share = {name: sum(bool(facts[name]) for facts in FACTS) / COUNT
+                 for name in ("order", "client", "delivered", "earlier", "paid", "discount", "net_days")}
+        share["no country"] = sum(facts["country"] not in facts["place"] for facts in FACTS) / COUNT
+        share["not English"] = sum(facts["language"] != "en" for facts in FACTS) / COUNT
+        share["long"] = sum(len(facts["lines"]) > 6 for facts in FACTS) / COUNT
+        for name, value in share.items():
+            self.assertTrue(0.1 < value < 0.6, (name, value))
 
     def test_money_is_written_the_local_way(self):
         self.assertEqual(print_money(123456789, "United Kingdom"), "1,234,567.89")
         self.assertEqual(print_money(123456789, "Germany"), "1.234.567,89")
         self.assertEqual(print_money(123456789, "India"), "12,34,567.89")
         self.assertEqual(print_money(5, "India"), "0.05")
+        self.assertEqual(print_money(123456789, "Canada", "fr"), "1 234 567,89")
 
 
 class ScoreTests(unittest.TestCase):
@@ -115,7 +135,7 @@ class ScoreTests(unittest.TestCase):
 
 class BaselineTests(unittest.TestCase):
     def test_simple_patterns_solve_some_invoices_but_not_most(self):
-        search = [ALL[i] for i in SPLITS["search"]]
+        search = [make_invoice(i) for i in SPLITS["search"]]
         right = sum(score(json.dumps(solve(None, i, None)), a["answer"])["correct"] for i, a in search)
         self.assertGreater(right, 0)
         self.assertLess(right, len(search) / 2)

@@ -80,8 +80,8 @@ def evolve(bench, budget, reward, rng):
     everyone, tried = [], set()
 
     def born(parent, generation):
-        genome = mutate(parent.genome, rng) if parent else random_genome(rng)
-        agent = Agent(len(everyone), _untried(genome, tried, rng), parent, generation, STARTING_JOBS * reward)
+        genome = mutate(parent.genome, rng, bench.genes) if parent else random_genome(rng, bench.genes)
+        agent = Agent(len(everyone), _untried(genome, tried, rng, bench.genes), parent, generation, STARTING_JOBS * reward)
         run.open_agent(agent, agent.balance)
         everyone.append(agent)
         return agent
@@ -112,7 +112,7 @@ def random_search(bench, budget, reward, rng):
     run = bench.open_run(budget)
     everyone, tried = [], set()
     while not run.stopped:
-        _try(run, _strangers(1, everyone, tried, run, budget, rng), SEARCH)
+        _try(run, _strangers(1, everyone, tried, run, budget, rng, bench.genes), SEARCH)
     return everyone
 
 
@@ -120,7 +120,7 @@ def early_stop(bench, budget, reward, rng):
     run = bench.open_run(budget)
     everyone, tried = [], set()
     while not run.stopped:
-        group = _strangers(POPULATION, everyone, tried, run, budget, rng)
+        group = _strangers(POPULATION, everyone, tried, run, budget, rng, bench.genes)
         for start, stop in ((0, 10), (10, 20), (20, 40)):
             _try(run, group, SEARCH[start:stop])
             group = sorted(group, key=lambda a: a.profit(reward), reverse=True)[:len(group) // 2]
@@ -130,21 +130,21 @@ def early_stop(bench, budget, reward, rng):
 METHODS = {"evolution": evolve, "random": random_search, "early stop": early_stop}
 
 
-def _untried(genome, tried, rng):
+def _untried(genome, tried, rng, genes):
     """Change `genome` until it is new, because testing a setup twice wastes money."""
     for _ in range(50):
         if genome not in tried:
             break
-        genome = mutate(genome, rng)
+        genome = mutate(genome, rng, genes)
     tried.add(genome)
     return genome
 
 
-def _strangers(count, everyone, tried, run, budget, rng):
+def _strangers(count, everyone, tried, run, budget, rng, genes):
     """New random agents. They can spend all the money, so they never go bankrupt."""
     group = []
     for _ in range(count):
-        agent = Agent(len(everyone), _untried(random_genome(rng), tried, rng))
+        agent = Agent(len(everyone), _untried(random_genome(rng, genes), tried, rng, genes))
         run.open_agent(agent, budget)
         everyone.append(agent)
         group.append(agent)

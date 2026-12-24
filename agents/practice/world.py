@@ -1,9 +1,10 @@
 """A made-up world of invoices and models.
 
 Token prices and Lambda prices are real (us-east-1 list prices, December 2026).
-Everything else here is INVENTED: how accurate each model is, how many tokens it
-uses and how long it takes. Results from this world test the program and the
-experiment design. They say nothing about real models.
+Prompt lengths are measured on our own prompts and invoices with Gemma's tokenizer, so
+they are close but not exact for other models. Everything else here is INVENTED: how
+accurate each model is and how long it takes. Results from this world test the program
+and the experiment design. They say nothing about real models.
 
 Money is in whole picodollars: 1 US dollar = 10**12.
 """
@@ -15,7 +16,10 @@ from ..evolution.prices import job_cost
 
 MB_PER_CPU = 1769  # Lambda gives one full CPU at this memory size
 
-PROMPT_TOKENS = {"p1": 700, "p2": 520, "p3": 380, "p4": 260, "p5": 160, "p6": 90}
+PROMPT_TOKENS = {"p1": 360, "p2": 245, "p3": 145, "p4": 100, "p5": 85, "p6": 40}
+EXAMPLE_TOKENS = {0: 0, 1: 275, 3: 875}
+INVOICE_TOKENS = {"full": 260, "trimmed": 245}
+ANSWER_TOKENS = 107
 TIME_LIMIT_S = 6.0  # a slower job counts as wrong; without this the smallest memory always wins
 
 UNSEEN = range(2000, 4000)  # more than the real project has, to judge fairly
@@ -60,11 +64,10 @@ class World:
 
     @staticmethod
     def _tokens(g):
-        text = 700 if g.input_mode == "full" else 420
-        tokens_in = PROMPT_TOKENS[g.prompt_id] + 250 * g.examples + text
-        tokens_out = 150
-        if g.checking_step:
-            tokens_in, tokens_out = 2 * tokens_in + 150, 2 * tokens_out
+        question = PROMPT_TOKENS[g.prompt_id] + INVOICE_TOKENS[g.input_mode]
+        tokens_in, tokens_out = question + EXAMPLE_TOKENS[g.examples], ANSWER_TOKENS
+        if g.checking_step:  # the first answer, but not the examples, goes into the second call
+            tokens_in, tokens_out = tokens_in + question + ANSWER_TOKENS, 2 * tokens_out
         return tokens_in, tokens_out
 
     def seconds(self, g):

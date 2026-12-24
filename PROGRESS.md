@@ -7,24 +7,25 @@ Keep each list to its last five lines. Older history is in the commits.
 ## Avanish: agents
 
 **Last done**
-- 2026-12-23: the model now copies dates and "$" as printed, and code converts them. With a free 4B model, prompt p2 went from 32 to 40 right on 40 fresh invoices
-- 2026-12-23: evolution engine (`agents/evolution`): earning, bankruptcy, children, both rivals, and replay of recorded jobs. The practice race now runs on it
-- 2026-12-23: stricter final choice. In the $2 practice race, failed picks fell from 37% to 6% on the same races
-- 2026-12-23: `solve()`, the agent itself, ready for KV's runner (`agents/reader`). It follows `contracts/README.md`
-- 2026-12-23: 1,400 invoices with answers, the scorer and a no-AI baseline (`agents/invoices`)
+- 2026-12-24: harder invoices, some in German and French, and 400 new ones for judging the races
+- 2026-12-24: the experiment itself (`agents/experiment`): list the jobs, race on recorded rows, report, family tree, final test
+- 2026-12-24: the success rule, fixed before any real result (`docs/EXPERIMENT.md`), and notes on related papers (`docs/RELATED_WORK.md`)
+- 2026-12-23: the model copies dates and "$" as printed, and code converts them
+- 2026-12-23: evolution engine (`agents/evolution`) with a stricter final choice
 
 **Doing next**
-- Harder invoices, if the real models also score near 100% on these
+- Round 1 of the recording, as soon as the models answer on AWS
 - Make evolution beat early stopping more clearly, once there are real recorded results to test on
 
 **Blocked by**
-- Nothing
+- Real model calls, so on the AWS verification
 
 **Needs from KV**
-- A penalty for wrong answers in the runner, three times the reward. Without it 75% of agents under 60% accuracy never went bankrupt in practice. It changes `contracts/`, so we both have to agree
-- For the results table: save each job result as one JSON line, recorded at 2048 MB, plus a few invoices at the other sizes. `agents/evolution/record.py` reads that
+- Read `docs/EXPERIMENT.md` before the first paid recording. The whole table costs more than the $15 in the plan, so we stop after round 1 and decide
+- Run a job list on AWS: `agents.experiment.plan` writes lines with `genome` and `invoice_index`, as your handler expects. It includes a few jobs at the other memory sizes. Save each job result as one JSON line, and give these agents no balance limit
+- Your question on failed calls: rows with `model_error` are now skipped and asked for again, never counted as wrong
+- Your question on real or worst-case cost: keep both. When we open live agents, give them their balance plus the most that one job can cost, so they go bankrupt at the same point as in the replays
 - For live runs: something with the same calls as `Run` in `agents/evolution/bench.py`
-- How the first real model calls go once AWS verifies the account
 
 ## KV: cloud
 

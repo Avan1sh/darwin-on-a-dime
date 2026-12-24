@@ -2,7 +2,7 @@
 <html lang="en">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Practice family tree</title>
+<title>Family tree of one run</title>
 <style>
   :root { color-scheme: light dark; --bg: #fff; --ink: #1d2430; --soft: #667085; --line: #c9ced8;
           --alive: #2f7d5b; --retired: #4b74b8; --bankrupt: #c4472f; --winner: #b98100; }
@@ -18,8 +18,8 @@
   #info { min-height: 3em; }
   circle { cursor: pointer; }
 </style>
-<h1>Practice family tree</h1>
-<p>The models here are invented, so these numbers are not results. Each dot is an agent, placed in the generation it was born. A lower dot costs less per job. __VERDICT__</p>
+<h1>Family tree of one run</h1>
+<p>__TEXT__ Each dot is an agent, placed in the generation it was born. A lower dot costs less per job.</p>
 <div class="bar">
   <button id="play">Play</button>
   <label>Generation <input id="gen" type="range" min="0"> <output id="now"></output></label>
@@ -44,13 +44,13 @@ const add = (name, attrs, text) => {
 function draw(now) {
   const svg = $("tree"); svg.replaceChildren();
   svg.setAttribute("viewBox", `0 0 ${W} ${H}`); svg.setAttribute("width", W); svg.setAttribute("height", H);
-  for (const c of [0.0001, 0.0002, 0.0005, 0.001, 0.002]) if (Math.log(c) > lo && Math.log(c) < hi) {
+  for (const c of [1, 2, 5].flatMap(m => [-5, -4, -3, -2].map(e => +`${m}e${e}`))) if (Math.log(c) > lo && Math.log(c) < hi) {
     add("line", {x1: 60, x2: W, y1: y(c), y2: y(c), stroke: "var(--line)", "stroke-opacity": .5});
     add("text", {x: 0, y: y(c) + 4, "font-size": 12, fill: "var(--soft)"}, "$" + c);
   }
   const born = agents.filter(a => a.born <= now);
   for (const a of born) if (a.parent !== null) {
-    const p = agents[a.parent];
+    const p = agents.find(p => p.n === a.parent);
     add("line", {x1: x(p), y1: y(p.cost), x2: x(a), y2: y(a.cost), stroke: "var(--line)"});
   }
   for (const a of born) {

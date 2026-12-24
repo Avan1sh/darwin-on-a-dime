@@ -44,17 +44,24 @@ class Genome:
                 "generation": generation, **asdict(self), "max_output_tokens": MAX_OUTPUT_TOKENS}
 
 
-# The careful, expensive agent that every search tries to beat.
-START = Genome("nova-2-lite", "p1", 3, "full", True, 1024)
+def careful(genes):
+    """The careful, expensive agent that every search tries to beat."""
+    return Genome(genes["model"][-1], genes["prompt_id"][0], genes["examples"][-1], genes["input_mode"][0],
+                  genes["checking_step"][-1], 1024 if 1024 in genes["memory_mb"] else genes["memory_mb"][-1])
 
 
-def random_genome(rng):
-    return Genome(**{gene: rng.choice(values) for gene, values in GENES.items()})
+START = careful(GENES)
+
+# `genes` is GENES, or the part of it that was recorded.
+
+def random_genome(rng, genes=GENES):
+    return Genome(**{gene: rng.choice(values) for gene, values in genes.items()})
 
 
-def mutate(genome, rng):
+def mutate(genome, rng, genes=GENES):
     """Change one gene, or two genes one time in five."""
+    can_change = [gene for gene, values in genes.items() if len(values) > 1]
     changes = {}
-    for gene in rng.sample(list(GENES), 2 if rng.random() < 0.2 else 1):
-        changes[gene] = rng.choice([v for v in GENES[gene] if v != getattr(genome, gene)])
+    for gene in rng.sample(can_change, 2 if rng.random() < 0.2 else 1):
+        changes[gene] = rng.choice([v for v in genes[gene] if v != getattr(genome, gene)])
     return replace(genome, **changes)

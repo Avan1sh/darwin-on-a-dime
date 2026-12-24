@@ -11,19 +11,21 @@ import re
 from datetime import date, timedelta
 from functools import lru_cache
 
-from ..invoices.generate import COUNTRIES, make_invoice
+from ..invoices.generate import describe, make_invoice
 from ..invoices.score import FIELDS, read_reply
 from .prompts import CHECK, PROMPTS
 
-# Worked examples come from beyond the 1,400 invoices, so no agent has seen a test question.
-# 1427: US date, no invoice number, a deposit. 1472: a letter, "$" as CAD, net terms.
-# 1477: day-first date, 1.234,56 amounts, no due date.
-EXAMPLES = (1427, 1472, 1477)
+# Worked examples come from outside every split, so no agent has seen a test question.
+# 1426: a customer number but no invoice number. 1444: a letter with net terms, a delivery
+# date and a deposit. 1441: in German, with a discount. The first two print no country.
+EXAMPLES = (1426, 1444, 1441)
 SYMBOLS = {"£": "GBP", "€": "EUR", "₹": "INR"}
 DOLLARS = {"united states": "USD", "canada": "CAD"}  # what a bare "$" means there
 SHORT_NAMES = {"us": "united states", "usa": "united states", "united states of america": "united states"}
-MONTHS = ("jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec")
-TRIM_HEAD, TRIM_TAIL = 6, 8  # a shorter tail cut the total off some letters
+# The start of each month's name in English, German and French.
+MONTHS = ("jan", "feb|fév", "mar|mär", "apr|avr", "may|mai", "jun|juin", "jul|juil", "aug|aoû",
+          "sep", "oct|okt", "nov", "dec|dez|déc")
+TRIM_HEAD, TRIM_TAIL = 8, 11  # the most lines that ever stand before the items, and from the total on
 
 
 def solve(genome, invoice, call_model):
@@ -61,7 +63,7 @@ def tidy(answer, text):
             result[field] = iso_date(result[field], month_first=country == "united states")
     days = str(answer.get("net_days"))
     # Small models invent payment terms, so believe them only if the invoice says the same.
-    if re.fullmatch(r"\d{1,3}", days) and re.search(rf"\bnet {days}\b|\b{days} days\b", text, re.IGNORECASE):
+    if re.fullmatch(r"\d{1,3}", days) and re.search(rf"\bnet {days}\b|\b{days} (days|tagen?|jours)\b", text, re.IGNORECASE):
         try:
             due = date.fromisoformat(result["issue_date"]) + timedelta(days=int(days))
             result["due_date"] = due.isoformat()
@@ -72,7 +74,9 @@ def tidy(answer, text):
 
 def currency_code(given, country, text):
     """'€' -> 'EUR'. A dollar follows the vendor's country, unless the page says which one it is."""
-    if given in ("$", *DOLLARS.values()) and not re.search(r"USD|CAD|US\$|CA?\$", text):
+    if given in ("$", *DOLLARS.values()):
+        if named := re.search(r"USD|CAD|US\$|CA?\$", text):
+            return "USD" if named[0].startswith("US") else "CAD"
         return DOLLARS.get(country, given)
     return SYMBOLS.get(given, given)
 
@@ -85,11 +89,12 @@ def iso_date(text, month_first):
     if digits := re.fullmatch(r"(\d{1,2})[/.-](\d{1,2})[/.-](\d{4})", text.strip()):
         first, second, year = map(int, digits.groups())
         month, day = (first, second) if month_first else (second, first)
-    elif words := re.fullmatch(r"(?:(\d{1,2})\.? )?([a-z]{3})[a-z]*\.?(?: (\d{1,2}),?)? (\d{4})", text.strip().lower()):
+    elif words := re.fullmatch(r"(?:(\d{1,2})\.? )?([^\W\d]+)\.?(?: (\d{1,2}),?)? (\d{4})", text.strip().lower()):
         before, name, after, year = words.groups()
-        if name not in MONTHS or bool(before) == bool(after):
+        found = [number for number, starts in enumerate(MONTHS, 1) if re.match(starts, name)]
+        if not found or bool(before) == bool(after):
             return text
-        year, month, day = int(year), MONTHS.index(name) + 1, int(before or after)
+        year, month, day = int(year), found[0], int(before or after)
     else:
         return text
     try:
@@ -103,6 +108,7 @@ def plain_amount(text):
 
     The last separator marks the decimals, unless exactly three digits follow it.
     """
+    text = re.sub(r"(?<=\d)\s(?=\d{3}(\D|$))", "", text)  # French thousands: 1 234,50
     found = re.fullmatch(r"[^\d-]*(\d[\d.,]*?)(?:[.,](\d{1,2}))?[^\d-]*", text)
     if not found:
         return text
@@ -123,15 +129,10 @@ def trim(text):
 def worked_examples(count, input_mode):
     shown = []
     for index in EXAMPLES[:count]:
-        invoice, row = make_invoice(index)
-        country = next(name for name in COUNTRIES if name in invoice["text"])
-        answer = {"vendor": row["answer"]["vendor"], "country": country, **row["answer"], "net_days": None}
-        # Dates are copied as printed, and tidy() converts them and adds the terms.
-        printed = {iso_date(found, country == "United States"): found
-                   for found in re.findall(r"\d+[/.-]\d+[/.-]\d+|\d+ [A-Z][a-z]+ \d{4}", invoice["text"])}
-        answer.update(issue_date=printed[answer["issue_date"]], due_date=printed.get(answer["due_date"]))
-        if terms := re.search(r"net (\d+)", invoice["text"]):
-            answer["net_days"] = int(terms[1])
+        invoice, (facts, answer) = make_invoice(index)[0], describe(index)
+        # Dates are copied as printed and terms are given as days. tidy() does the rest.
+        answer = {"vendor": answer["vendor"], "country": facts["country"], **answer, "issue_date": facts["issued"],
+                  "due_date": facts["due_date"], "net_days": facts["net_days"]}
         text = trim(invoice["text"]) if input_mode == "trimmed" else invoice["text"]
         shown.append(f"<invoice>\n{text}\n</invoice>\n{json.dumps(answer, ensure_ascii=False)}")
     return tuple(shown)

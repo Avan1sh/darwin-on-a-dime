@@ -3,7 +3,7 @@ import unittest
 from itertools import product
 from pathlib import Path
 
-from agents.invoices.generate import COUNT, COUNTRIES, SPLITS, make_invoice, print_money
+from agents.invoices.generate import SPLITS, describe, make_invoice
 from agents.invoices.score import score
 from agents.reader.prompts import PROMPTS
 from agents.reader.solve import EXAMPLES, iso_date, plain_amount, solve, tidy, trim, worked_examples
@@ -44,7 +44,7 @@ class SolveTests(unittest.TestCase):
     def test_amounts_are_tidied_without_changing_their_value(self):
         for given, plain in (("16.230,68", "16230.68"), ("€16.230,68", "16230.68"), ("12,34,567.89", "1234567.89"),
                              ("1,234.50 USD", "1234.50"), ("1234.5", "1234.5"), ("1,234", "1234"), ("89", "89"),
-                             ("1234.50", "1234.50"), ("1 234,50", "1 234,50"), ("-5.00", "-5.00"), ("none", "none"),
+                             ("1234.50", "1234.50"), ("1 234,50 $", "1234.50"), ("12 34", "12 34"), ("-5.00", "-5.00"), ("none", "none"),
                              ("", "")):
             self.assertEqual(plain_amount(given), plain, given)
 
@@ -57,6 +57,7 @@ class SolveTests(unittest.TestCase):
                 ("$", "United States", "$5", "USD"), ("$", "U.S.A.", "$5", "USD"), ("$", "Canada", "$5", "CAD"),
                 ("USD", "Canada", "$5", "CAD"),  # the page has only a bare "$", so the model guessed
                 ("USD", "Canada", "US$5", "USD"), ("USD", "Canada", "5 USD", "USD"),  # the page says so
+                ("$", "Canada", "All amounts are in US dollars (USD).", "USD"), ("$", "Canada", "CA$5", "CAD"),
                 ("$", None, "$5", "$"), ("EUR", "Canada", "$5", "EUR")):
             self.assertEqual(tidy({"currency": given, "country": country}, page), {"currency": code}, (given, country))
 
@@ -65,7 +66,9 @@ class SolveTests(unittest.TestCase):
                 ("04/06/2026", "2026-06-04", "2026-04-06"), ("4.6.2026", "2026-06-04", "2026-04-06"),
                 ("4 June 2026", "2026-06-04", "2026-06-04"), ("June 4, 2026", "2026-06-04", "2026-06-04"),
                 ("2026-06-04", "2026-06-04", "2026-06-04"), ("25/12/2026", "2026-12-25", "25/12/2026"),
-                ("June 2026", "June 2026", "June 2026"), ("4 Foo 2026", "4 Foo 2026", "4 Foo 2026"), ("", "", "")):
+                ("14. März 2026", "2026-03-14", "2026-03-14"),
+                ("1 août 2026", "2026-08-01", "2026-08-01"), ("6 juillet 2026", "2026-07-06", "2026-07-06"),
+                ("2 juin 2026", "2026-06-02", "2026-06-02"), ("June 2026", "June 2026", "June 2026"), ("4 Foo 2026", "4 Foo 2026", "4 Foo 2026"), ("", "", "")):
             self.assertEqual((iso_date(given, False), iso_date(given, True)), (abroad, american), given)
         answer = {"country": "United States", "issue_date": "04/06/2026", "due_date": "05/06/2026"}
         self.assertEqual(tidy(answer, ""), {"issue_date": "2026-04-06", "due_date": "2026-05-06"})
@@ -74,13 +77,16 @@ class SolveTests(unittest.TestCase):
         for given, kept in (("PO-77382", None), ("PO 77382", None), ("POL-12", "POL-12"), ("#26/32704", "26/32704"), (39382, 39382), (None, None)):
             self.assertEqual(tidy({"invoice_number": given}, ""), {"invoice_number": kept})
 
-    def test_every_printed_date_in_the_split_can_be_converted(self):
+    def test_copying_what_is_printed_is_always_enough(self):
         for index in SPLITS["choose"]:
-            invoice, row = make_invoice(index)
-            country = next(c for c in COUNTRIES if c in invoice["text"])
-            dates = {iso_date(line.split(": ")[-1].strip(), country == "United States")
-                     for line in invoice["text"].split("\n") if line.startswith(("Date:", "Payment due:"))}
-            self.assertLessEqual(dates, {row["answer"]["issue_date"], row["answer"]["due_date"]})
+            facts, answer = describe(index)
+            copied = {"country": facts["country"], "issue_date": facts["issued"], "due_date": facts["due_date"],
+                      "net_days": facts["net_days"], "total": facts["total"], "currency": "$"}
+            result = tidy(copied, make_invoice(index)[0]["text"])
+            for field in ("issue_date", "due_date", "total"):
+                self.assertEqual(result[field], answer[field])
+            if "$" in facts["total"]:
+                self.assertEqual(result["currency"], answer["currency"])
 
     def test_code_works_out_the_due_date_from_payment_terms(self):
         page = "Terms: net 30 days"
@@ -153,14 +159,15 @@ class PromptTests(unittest.TestCase):
         self.assertEqual(len(set(lengths)), len(lengths))
 
     def test_examples_are_never_test_questions(self):
-        self.assertTrue(all(index >= COUNT for index in EXAMPLES))
+        self.assertFalse(any(index in split for index in EXAMPLES for split in SPLITS.values()))
 
     def test_examples_show_the_difficult_cases(self):
         pages, answers = zip(*(make_invoice(i) for i in EXAMPLES))
         answers = [row["answer"] for row in answers]
         self.assertTrue(any(a["invoice_number"] is None for a in answers))
-        self.assertTrue(any(a["due_date"] is None for a in answers))
-        self.assertIn('"net_days": 60', "".join(worked_examples(3, "full")))
+        self.assertIn('"due_date": null, "currency": "CAD"', worked_examples(3, "full")[1])
+        self.assertIn('"net_days": 45', worked_examples(3, "full")[1])
+        self.assertIn("RECHNUNG", pages[2]["text"])
         self.assertEqual({a["currency"] for a in answers}, {"USD", "CAD", "EUR"})
 
     def test_examples_follow_the_input_mode(self):
@@ -172,14 +179,10 @@ class TrimTests(unittest.TestCase):
     def test_trimming_never_cuts_an_answer(self):
         # Not checked on the unseen split, which must not influence the design.
         for index in (*SPLITS["search"], *SPLITS["choose"]):
-            invoice, row = make_invoice(index)
-            short, answer = trim(invoice["text"]), row["answer"]
-            country = next(c for c in COUNTRIES if c in invoice["text"])
-            needed = [answer["vendor"], country, print_money(int(answer["total"].replace(".", "")), country)]
-            needed += [answer["invoice_number"]] if answer["invoice_number"] else []
-            needed += [line for line in invoice["text"].split("\n") if line.startswith(("Payment due", "Terms"))]
-            for fact in needed:
-                self.assertIn(fact, short, invoice["invoice_id"])
+            short, facts = trim(make_invoice(index)[0]["text"]), describe(index)[0]
+            for fact in ("vendor", "place", "number", "issued", "due", "total", "currency_note"):
+                if facts[fact]:
+                    self.assertIn(facts[fact], short, index)
 
     def test_trimming_saves_text(self):
         pages = [make_invoice(i)[0]["text"] for i in SPLITS["search"]]

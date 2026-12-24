@@ -27,7 +27,7 @@ The idea is less new than the original pitch suggests, so claim the narrow part 
 | [AgentOpt v0.2](https://arxiv.org/pdf/2612.17228) | Picks a model per role, with a cap on search spending | Does not tune prompts or infrastructure |
 | [ARTEMIS](https://arxiv.org/abs/2512.09108) | Evolves prompts, tool descriptions and parameters; cut tokens by 36.9% on one agent | Its headline cost result is in tokens, not a cloud bill |
 
-**Your claim:** the model, prompt, workflow and Lambda memory evolve together, under one metered cost that is checked against the AWS bill, with bankruptcy as the selection rule. I did not find this combination in a short search. Avanish should do a proper literature search in week 1 before the report calls it new.
+**Your claim:** the model, prompt, workflow and Lambda memory evolve together, under one metered cost that is checked against the AWS bill, with bankruptcy as the selection rule. I did not find this combination in a search on 24 December 2026. Notes on the closest papers are in docs/RELATED_WORK.md. Read them before the report claims anything new.
 
 The motivation holds up. Bain reports that [77% of finance leaders saw unexpected agentic AI costs](https://www.bain.com/about/media-center/press-releases/2026/77-of-cfos-and-finance-leaders-report-unexpected-agentic-ai-costs-but-only-17-are-highly-concerned-bain-company/). Quote it with its limits: 150 people, all at companies with over $1 billion in revenue, in North America and Europe.
 
@@ -113,7 +113,7 @@ The key decision comes at the end of week 4, before any time goes into the dashb
 | Week | Avanish | KV | Done when |
 | --- | --- | --- | --- |
 | 1 (4 Jan) | Run the practice race; read the four papers; settle the genome format | AWS account, sign-in security, budget alerts; confirm the five models respond | Both approve the shared formats; one real model call is priced correctly |
-| 2 (11 Jan) | Generate 1,400 invoices with correct answers; scorer with tests | `call_model` with token counting and cost; first Lambda function | One agent processes one invoice on AWS |
+| 2 (11 Jan) | Generate 1,800 invoices with correct answers; scorer with tests | `call_model` with token counting and cost; first Lambda function | One agent processes one invoice on AWS |
 | 3 (18 Jan) | `solve()` with all genes; starting agent’s accuracy measured | Ledger with reserve and settle; hard spending limit; four memory sizes | The limit stops a test run at $0.05 |
 | 4 (25 Jan) | Evolution and random search replayed on recorded results | Record the results table; time each memory size | **Decision: does evolution win?** |
 | 5–6 (1 Feb) | Improve mutation, following the week 4 result; add the stronger baseline | Step Functions run; failed jobs retried without double charging | A full generation runs without anyone touching it |
@@ -132,11 +132,11 @@ The key decision comes at the end of week 4, before any time goes into the dashb
 
 ## The experiment
 
-**A handful of live runs cannot prove that evolution wins.** In the practice race at $2, evolution beat plain random search 175 to 91, with 34 ties. Even with a real advantage that size, the chance of winning five decisive races out of five is only about 12%. Beating the stronger baseline is closer, at 147 to 111, so plan for at least 300 races. These practice numbers come from invented models, so they test the method and are not results.
+**A handful of live runs cannot prove that evolution wins.** In the practice race at $2, evolution beat plain random search 198 to 66, with 36 ties. Even with a real advantage that size, the chance of winning five decisive races out of five is only about 24%. Beating the stronger baseline is closer, at 162 to 88, so plan for at least 300 races. These practice numbers come from invented models, so they test the method and are not results.
 
 The fix is to record once and replay many times:
 
-1. Leave memory out and run each of the 360 remaining setups on the same 40 invoices. That is 14,400 jobs. Run the 360 choosing invoices only for setups that a race wants to pick. Save every answer, token count and time.
+1. Leave memory out and run each of the 360 remaining setups on the same 40 invoices. That is 14,400 jobs. Run the 360 choosing invoices only for setups that a race wants to pick. Over 900 races that is nearly all of them, so the whole table costs about $23, more than the $15 below. Stop after the first 40 invoices, about $5, and decide with real numbers (see docs/EXPERIMENT.md). Save every answer, token count and time.
 2. Time the four memory sizes separately and use those timings to price compute.
 3. Replay hundreds of evolution and random races from the saved table, at no model cost.
 4. Use live runs to show that the replays match reality, and for the demo.
@@ -145,10 +145,10 @@ The fix is to record once and replay many times:
 
 - Evolution and random search get the same spending in each race. Compare them at several budgets, not one.
 - Add a stronger baseline: random search that drops weak setups early. Beating only plain random search is a weak claim.
-- Split the 1,400 invoices: 40 for searching, 360 for choosing the winner, 1,000 touched once at the end. With only 60 for choosing, 68% of evolution’s picks failed on unseen invoices in the $2 practice race. With 360 it was still 37%. Now a pick must also be shown to pass with about 95% confidence, and half of the budget is kept for that. Failures fell to 6%.
+- Split the 1,800 invoices: 40 for searching, 360 for choosing the winner, 400 for judging the races, 1,000 touched once at the end. With only 60 for choosing, 68% of evolution’s picks failed on unseen invoices in the $2 practice race. With 360 it was still 37%. Now a pick must also be shown to pass with about 95% confidence, and half of the budget is kept for that. Failures fell to 6% on the same races, and are at 10% now that the practice race uses real prompt lengths.
 - An agent passes if its accuracy is within 2 percentage points of the starting agent. The winner is the cheapest agent that passes.
 - Set the reward so that the starting agent roughly breaks even. Fix it before the real races.
-- Write down the success rule before week 4: evolution wins significantly more races (p < 0.05) at two or more budgets.
+- The success rule is fixed in docs/EXPERIMENT.md: evolution wins significantly more races than early stopping (p < 0.05) at two or more budgets.
 
 ### If evolution does not win
 

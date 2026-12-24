@@ -13,7 +13,7 @@ from .generate import MONTHS, SPLITS, make_invoice
 from .score import FIELDS, score
 
 CURRENCY = {"$": "USD", "£": "GBP", "€": "EUR", "₹": "INR"}
-DATE = re.compile(r"(\d{4}-\d\d-\d\d)|(\d{1,2})[/.](\d{1,2})[/.](\d{4})|(\d{1,2}) (" + "|".join(MONTHS) + r") (\d{4})")
+DATE = re.compile(r"(\d{4}-\d\d-\d\d)|(\d{1,2})[/.](\d{1,2})[/.](\d{4})|(\d{1,2}) (" + "|".join(MONTHS["en"]) + r") (\d{4})")
 
 
 def find_dates(text):
@@ -21,7 +21,7 @@ def find_dates(text):
         if iso:
             yield iso
         elif word:
-            yield f"{year2}-{MONTHS.index(word) + 1:02d}-{int(day2):02d}"
+            yield f"{year2}-{MONTHS["en"].index(word) + 1:02d}-{int(day2):02d}"
         else:
             yield f"{year}-{month}-{day}"  # assumes day first, so it misreads US dates
 
@@ -33,13 +33,13 @@ def solve(genome, invoice, call_model):
     number = re.search(r"(?:Invoice no: |Document no\.\s+|#|invoice )((?:INV-|A|26/)?\d{5})", text)
     amounts = re.findall(r"([$£€₹])([\d.,]*\d)", text)
     plain = [re.sub(r"\D", "", amount) for _, amount in amounts]
-    biggest = max(plain, key=int)
+    biggest = max(plain, key=int, default="000")
     return {
         "vendor": text.split("\n")[0].split(" | ")[0],
         "invoice_number": number and number[1],
-        "issue_date": dates[0],
+        "issue_date": dates[0] if dates else None,
         "due_date": dates[1] if len(dates) > 1 else None,
-        "currency": CURRENCY[amounts[0][0]],
+        "currency": CURRENCY[amounts[0][0]] if amounts else None,
         "total": f"{biggest[:-2]}.{biggest[-2:]}",
     }
 

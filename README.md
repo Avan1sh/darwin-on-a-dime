@@ -6,7 +6,7 @@ Each agent reads invoices and is charged the real AWS price for every model call
 
 **The question:** does evolution find a cheap, accurate agent with less spending than random search does?
 
-**Status:** planning, with a [practice race](agents/README.md) on simulated models. There are no real results yet.
+**Status:** the agent, evolution, ledger and experiment code are written and tested without AWS, and a [practice race](agents/README.md) runs on invented models. There are no real results yet.
 
 ## Team
 

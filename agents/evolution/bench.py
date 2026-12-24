@@ -12,6 +12,8 @@ A version that talks to AWS can offer the same four, and the search code stays a
 
 from typing import NamedTuple
 
+from .genome import GENES
+
 
 class Outcome(NamedTuple):
     correct: bool
@@ -20,8 +22,9 @@ class Outcome(NamedTuple):
 
 
 class Bench:
-    def __init__(self, do_job):
+    def __init__(self, do_job, genes=GENES):
         self.do_job = do_job
+        self.genes = genes  # what an agent may be made of
 
     def open_run(self, limit, reward=0, penalty=0):
         return Run(self.do_job, limit, reward, penalty)
