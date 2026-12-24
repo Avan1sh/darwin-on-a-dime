@@ -18,7 +18,7 @@ AWS infrastructure, metered model calls, the ledger and the run controller. Owne
 **Use `dynamodb_client()`.** An ordinary boto3 client repeats requests by itself, and a refund to the run must not be sent twice.
 
 **Known limits**
-- If a worker dies in the middle of a job, its money stays set aside and the job stays unfinished. If that happens in the last step, the agent has already been charged and paid, but there is no ledger entry. The agent's own totals (`model_cost`, `compute_cost`, `rewards`) still explain its balance.
+- If a worker dies in the middle of a job, its money stays set aside and the job stays unfinished. If that happens in the last step, the agent has already been charged and paid, but there is no ledger entry. The agent's own totals (`model_cost`, `compute_cost`, `rewards`, `penalties`) still explain its balance.
 - One DynamoDB row takes about 1,000 small writes a second. A job writes to the run's row about four times, so a run can handle roughly 250 jobs a second. Beyond that, DynamoDB slows jobs down.
 - The spending limit leaves out the ledger's own DynamoDB writes. A job makes 10 to 15 write units, or about $0.04 to $0.05 per 5,760 jobs at $0.625 per million. That is around a tenth of the cost of a Nova Micro run. Agents are not charged for it, because it is the cost of measuring them, but the bill check has to include it.
 
@@ -27,6 +27,7 @@ AWS infrastructure, metered model calls, the ledger and the run controller. Owne
 `runner.py` runs one job: one agent reads one invoice. It sets money aside for compute, calls `solve`, marks the answer and charges what the job used. `handler.py` is the Lambda function around it, one per memory size.
 
 - **Time limit:** a job over 6 seconds is wrong. Waiting for a busy model or for money does not count towards the limit, but the agent still pays for that compute.
+- **Reward and penalty:** a right answer earns the reward and a wrong one costs the penalty. A model failure on AWS costs no penalty. The full table is in `contracts/README.md`.
 - **Not the agent's fault:** `RunStopped` means the run reached its limit, and `MoneyOnHold` means other running jobs hold the money. The job is paused without a result. A later try adds to the same job, so it still gets one result and one ledger entry.
 - **Compute is measured, not read from the bill.** The time runs from the start of the job, so it leaves out Lambda's own start-up. The bill check has to show how much that matters.
 

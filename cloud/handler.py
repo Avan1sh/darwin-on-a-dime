@@ -1,8 +1,8 @@
 """The AWS Lambda function. There is one per memory size, all with this code.
 
-The event is `{"run_id", "agent_id", "genome", "invoice_index", "reward_pusd"}`. The
-answer is `{"state": "finished", "result", "entry"}`, `{"state": "paused"}` to try again
-later, or `{"state": "stopped"}` when the run is over.
+The event is `{"run_id", "agent_id", "genome", "invoice_index", "reward_pusd",
+"penalty_pusd"}`. The answer is `{"state": "finished", "result", "entry"}`,
+`{"state": "paused"}` to try again later, or `{"state": "stopped"}` when the run is over.
 
 Set the function's own timeout to 30 seconds, well above the job limit, so that a slow
 job can still be charged and recorded.
@@ -31,7 +31,8 @@ def handler(event, context):
     invoice, row = make_invoice(event["invoice_index"])
     try:
         result, entry = run_job(
-            ledger, clients["bedrock"], solve, event["agent_id"], genome, invoice, row["answer"], event["reward_pusd"]
+            ledger, clients["bedrock"], solve, event["agent_id"], genome, invoice, row["answer"],
+            event["reward_pusd"], event["penalty_pusd"],
         )
     except MoneyOnHold:
         return {"state": "paused"}
